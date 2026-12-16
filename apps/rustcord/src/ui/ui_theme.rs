@@ -332,7 +332,7 @@ fn glass_popover(ui: &Ui, t: &Theme, cog: &egui::Response, glass: &mut GlassSett
                         ui.add(egui::Label::new(egui::RichText::new(crate::i18n::tr(text)).size(12.0).color(t.text_muted)).wrap());
                     });
                 };
-                note(ui, "How much of what is behind RustCord shows through its window.");
+                note(ui, "How much of what is behind Discord+ shows through its window.");
                 ui.add_space(14.0);
                 ui.horizontal_top(|ui| {
                     ui.add_space(8.0);
@@ -348,7 +348,7 @@ fn glass_popover(ui: &Ui, t: &Theme, cog: &egui::Response, glass: &mut GlassSett
                     });
                 });
                 ui.add_space(4.0);
-                note(ui, "When off, RustCord turns solid while you use another window, like Windows' own see-through windows.");
+                note(ui, "When off, Discord+ turns solid while you use another window, like Windows' own see-through windows.");
                 if glass.unavailable {
                     ui.add_space(6.0);
                     note(ui, "The see-through window needs Windows 11 22H2 or later, so here the panels stay opaque.");

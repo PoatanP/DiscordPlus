@@ -156,7 +156,7 @@ impl Reel {
         use image::codecs::{gif::GifDecoder, png::PngDecoder, webp::WebPDecoder};
         use image::{AnimationDecoder, ImageFormat};
         const STILL: (usize, Duration) = (0, Duration::ZERO);
-        let text = |e: image::ImageError| format!("not a picture RustCord can show ({e})");
+        let text = |e: image::ImageError| format!("not a picture Discord+ can show ({e})");
         let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
         let reader = image::ImageReader::new(std::io::BufReader::new(file)).with_guessed_format().map_err(|e| e.to_string())?;
         let format = reader.format();

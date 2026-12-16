@@ -725,7 +725,7 @@ async fn send_message(http: &Http, msg: OutgoingMessage, em: &Emitter) {
     // Once per message, and not for uploads, whose files would have to be sent again.
     match crate::captcha_view::Challenge::from_error(&error) {
         Some(challenge) if msg.captcha.is_none() && msg.uploads.is_empty() => em.emit(Event::SendCaptcha { msg: Box::new(msg), challenge }),
-        Some(_) => em.emit(Event::SendFailed { channel: msg.channel_id, nonce: msg.nonce, error: crate::i18n::tr("Discord wants a captcha for this message, and RustCord couldn't complete it. Try again, or send it once from Discord itself.").into() }),
+        Some(_) => em.emit(Event::SendFailed { channel: msg.channel_id, nonce: msg.nonce, error: crate::i18n::tr("Discord wants a captcha for this message, and Discord+ couldn't complete it. Try again, or send it once from Discord itself.").into() }),
         None => em.emit(Event::SendFailed { channel: msg.channel_id, nonce: msg.nonce, error }),
     }
 }
@@ -2164,7 +2164,7 @@ pub fn spawn_wallpaper_fetch(client: reqwest::Client, url: String, em: Emitter) 
 /// `blur` in percent.
 pub fn decode_wallpaper(bytes: &[u8], blur: f32) -> Result<egui::ColorImage, String> {
     crate::net_images::survive_panic("wallpaper", || {
-        let picture = crate::net_images::decode_limited(bytes).map_err(|e| format!("not a picture RustCord can show ({e})"))?;
+        let picture = crate::net_images::decode_limited(bytes).map_err(|e| format!("not a picture Discord+ can show ({e})"))?;
         let (w, h) = WALLPAPER_MAX_SIZE;
         let picture = if picture.width() > w || picture.height() > h { picture.resize(w, h, image::imageops::FilterType::Triangle) } else { picture };
         let picture = if blur > 0.0 {

@@ -384,7 +384,7 @@ enum Locked {
 fn locked_row(ui: &mut Ui, t: &Theme, title: &str, desc: &str, why: Locked) {
     let why_text = crate::i18n::tr(match why {
         Locked::Web => "Change on discord.com",
-        Locked::Soon => "Not in RustCord yet",
+        Locked::Soon => "Not in Discord+ yet",
         Locked::Always => "Always on",
     });
     let side_w = ui.painter().layout_no_wrap(why_text.to_string(), FontId::proportional(13.0), t.text_muted).size().x + 24.0;
@@ -626,7 +626,7 @@ const NAV: &[(&str, &[Page])] = &[
     ),
     ("Other", &[page(SettingsTab::Developer, "Developer", "developer", &[])]),
     (
-        "RustCord",
+        "Discord+",
         &[
             page(SettingsTab::Plugins, "Rencord Plugins", icon::PLUGIN, &[]),
             page(SettingsTab::Customize, "Customize", "appearance", &["Accent Colour", "Wallpaper", "Font", "Corners", "Saved Looks"]),
@@ -989,7 +989,7 @@ impl RustCord {
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
                     ui.add_space(12.0);
-                    ui.label(RichText::new(concat!("RustCord ", env!("CARGO_PKG_VERSION"))).size(12.0).color(t.text_muted));
+                    ui.label(RichText::new(concat!("Discord+ ", env!("CARGO_PKG_VERSION"))).size(12.0).color(t.text_muted));
                 });
                 ui.add_space(16.0);
             });
@@ -1277,7 +1277,7 @@ impl RustCord {
                 }
             }
             if current.is_none() {
-                note(ui, t, "One of these is this RustCord: logging it out signs you out here.");
+                note(ui, t, "One of these is this Discord+: logging it out signs you out here.");
             }
             // (Discord's "Some older devices may not be shown here" note.)
             note(ui, t, if mfa { "Some older devices may not be shown here." } else { "Some older devices may not be shown here. To log them out, please change your password." });
@@ -1368,7 +1368,7 @@ impl RustCord {
             // The ways RustCord can answer (a security key or a texted code needs discord.com).
             let methods: Vec<String> = mfa["methods"].as_array().into_iter().flatten().filter_map(|m| m["type"].as_str()).filter(|k| matches!(*k, "totp" | "password" | "backup")).map(String::from).collect();
             if methods.is_empty() {
-                self.account_edit.error = Some(crate::i18n::tr("Discord wants a security key or a texted code for this, which RustCord can't do: make this change on discord.com.").into());
+                self.account_edit.error = Some(crate::i18n::tr("Discord wants a security key or a texted code for this, which Discord+ can't do: make this change on discord.com.").into());
                 return;
             }
             self.account_edit.mfa_kind = methods[0].clone();
@@ -1545,7 +1545,7 @@ impl RustCord {
                             }
                         });
                         ui.add_space(6.0);
-                        ui.label(RichText::new(crate::i18n::tr("Changing your password logs your other devices out. RustCord stays signed in.")).size(13.0).color(t.text_muted));
+                        ui.label(RichText::new(crate::i18n::tr("Changing your password logs your other devices out. Discord+ stays signed in.")).size(13.0).color(t.text_muted));
                     }
                     5 => {
                         ui.add(egui::Label::new(RichText::new(crate::i18n::tr("Log out every other device? Discord will ask you to verify it's you.")).size(14.0).color(t.text_normal)).wrap());
@@ -1830,7 +1830,7 @@ impl RustCord {
             self.prefs.desktop_notifications = v;
             self.save_prefs();
             if v {
-                crate::tray::notify("RustCord", crate::i18n::tr("Notifications are on."));
+                crate::tray::notify("Discord+", crate::i18n::tr("Notifications are on."));
             }
         }
         // (Discord's desktop app offers it on Windows only.)
@@ -2092,7 +2092,7 @@ impl RustCord {
         }
         // Discord's colour themes.
         subheading(ui, t, "Colour Themes");
-        note(ui, t, "Tints all of RustCord with one of Discord's gradients. The first one follows the theme you picked in Discord.");
+        note(ui, t, "Tints all of Discord+ with one of Discord's gradients. The first one follows the theme you picked in Discord.");
         let choice = self.prefs.theme_color.clone();
         let account: Option<crate::style::Gradient> = match self.client_theme.preset.and_then(crate::style::gradient_preset) {
             Some(p) => Some(p.gradient()),
@@ -2142,7 +2142,7 @@ impl RustCord {
             self.save_prefs();
         }
         subheading(ui, t, "Zoom Level");
-        note(ui, t, "Make everything in RustCord bigger or smaller.");
+        note(ui, t, "Make everything in Discord+ bigger or smaller.");
         let mut zoom = ui.ctx().zoom_factor() * 100.0;
         let r = ui.add(Slider::new(&mut zoom, 50.0..=200.0).clamping(egui::SliderClamping::Edits).step_by(10.0).suffix("%"));
         if r.drag_stopped() || (r.changed() && !r.dragged()) {
@@ -2151,13 +2151,13 @@ impl RustCord {
             self.save_prefs();
         }
         ui.add_space(12.0);
-        note(ui, t, "Custom themes and QuickCSS are under RustCord → Themes.");
+        note(ui, t, "Custom themes and QuickCSS are under Discord+ → Themes.");
         if related(ui, t, "accessibility", "Accessibility", "Change saturation of colours, enable high-contrast mode and more") {
             self.go_settings(SettingsTab::Accessibility);
         }
 
         section(ui, t, 1, "UI Themes");
-        note(ui, t, "Changes the look and feel of all of RustCord. Your colour theme stays as it is.");
+        note(ui, t, "Changes the look and feel of all of Discord+. Your colour theme stays as it is.");
         let no_glass = self.see_through_unavailable();
         let glass = super::ui_theme::GlassSettings { transparency: &mut self.prefs.glass_transparency, unfocused: &mut self.prefs.glass_unfocused, unavailable: no_glass };
         let picked = super::ui_theme::picker(ui, t, self.prefs.ui_theme, glass);
@@ -2179,7 +2179,7 @@ impl RustCord {
         }
 
         section(ui, t, 2, "App Icon");
-        note(ui, t, "RustCord has one app icon.");
+        note(ui, t, "Discord+ has one app icon.");
 
         section(ui, t, 3, "Messages");
         subheading(ui, t, "Show images, videos and lolcats...");
@@ -2298,7 +2298,7 @@ impl RustCord {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 56.0), Sense::hover());
         ui.painter().rect(rect, 8.0, t.input_bg, Stroke::new(1.0_f32, t.border_subtle));
         if ui.is_rect_visible(rect) {
-            const SAMPLE: &str = "Typing in RustCord can look like this!";
+            const SAMPLE: &str = "Typing in Discord+ can look like this!";
             let sample = crate::i18n::tr(SAMPLE);
             let now = ui.input(|i| i.time);
             let motion = super::animating();
@@ -2474,12 +2474,12 @@ impl RustCord {
         }
         let stays = [5u32, 10, 15, 30, 60];
         let at = stays.iter().position(|s| *s == self.prefs.toast_seconds).unwrap_or(0);
-        if let Some(i) = marks_slider(ui, t, "Minimum notification duration", "Keep RustCord's pop-up messages (like \"Link copied.\") on screen for at least this long.", &["5s", "10s", "15s", "30s", "60s"], at) {
+        if let Some(i) = marks_slider(ui, t, "Minimum notification duration", "Keep Discord+'s pop-up messages (like \"Link copied.\") on screen for at least this long.", &["5s", "10s", "15s", "30s", "60s"], at) {
             self.prefs.toast_seconds = stays[i];
             self.save_prefs();
         }
         if ready {
-            self.discord_toggle(ui, t, "gif_auto_play", "Play GIFs when RustCord is focused", "", false, true);
+            self.discord_toggle(ui, t, "gif_auto_play", "Play GIFs when Discord+ is focused", "", false, true);
             self.discord_toggle(ui, t, "animate_emoji", "Play animated emojis", "", false, true);
             subheading(ui, t, "Play sticker animations");
             let st = self.sticker_animation().unwrap_or(0);
@@ -2526,12 +2526,12 @@ impl RustCord {
     fn startup_rows(&mut self, ui: &mut Ui, t: &Theme) {
         let Some(exe) = crate::updater::installed_exe() else { return };
         let opens = crate::autostart::opens_at_login(exe);
-        if let Some(v) = toggle_row(ui, t, "Automatically open RustCord when your computer starts up", "", opens) {
+        if let Some(v) = toggle_row(ui, t, "Automatically open Discord+ when your computer starts up", "", opens) {
             crate::autostart::set(exe, v, self.prefs.start_minimized);
         }
         // As in Discord: only with the switch above on, and off while it's off.
         let minimized = opens && self.prefs.start_minimized;
-        let picked = ui.add_enabled_ui(opens, |ui| toggle_row(ui, t, "Start RustCord minimized", "Start RustCord in the background, out of your way.", minimized)).inner;
+        let picked = ui.add_enabled_ui(opens, |ui| toggle_row(ui, t, "Start Discord+ minimized", "Start Discord+ in the background, out of your way.", minimized)).inner;
         if let Some(v) = picked {
             self.prefs.start_minimized = v;
             self.save_prefs();
@@ -2547,15 +2547,15 @@ impl RustCord {
             #[cfg(windows)]
             self.startup_rows(ui, t);
             if self.tray_available() {
-                if let Some(v) = toggle_row(ui, t, "Minimize RustCord to System Tray", "Clicking X minimizes RustCord instead of closing it completely.", self.prefs.minimize_to_tray) {
+                if let Some(v) = toggle_row(ui, t, "Minimize Discord+ to System Tray", "Clicking X minimizes Discord+ instead of closing it completely.", self.prefs.minimize_to_tray) {
                     self.prefs.minimize_to_tray = v;
                     self.save_prefs();
                 }
             } else {
-                note(ui, t, "Clicking X closes RustCord: this desktop doesn't show notification-area icons.");
+                note(ui, t, "Clicking X closes Discord+: this desktop doesn't show notification-area icons.");
             }
             if cfg!(windows) {
-                if let Some(v) = toggle_row(ui, t, "Use Windows' Title Bar", "Show Windows' own title bar and window frame instead of RustCord's. Some older graphics drivers draw RustCord's out of place (a black bar at the top, clicks landing below the pointer); RustCord switches by itself when it sees that.", self.native_frame) {
+                if let Some(v) = toggle_row(ui, t, "Use Windows' Title Bar", "Show Windows' own title bar and window frame instead of Discord+'s. Some older graphics drivers draw Discord+'s out of place (a black bar at the top, clicks landing below the pointer); Discord+ switches by itself when it sees that.", self.native_frame) {
                     self.set_windows_title_bar(ui.ctx(), v);
                 }
             }
@@ -2576,7 +2576,7 @@ impl RustCord {
 
         section(ui, t, general + 1, "Default Keybinds");
         use super::shortcuts::{group_note, groups, hint, key_text, COMBOS_TOGGLE, MAC};
-        note(ui, t, &crate::i18n::trf("RustCord's built-in keyboard shortcuts. {keys} shows them anywhere.", &[("keys", &hint(COMBOS_TOGGLE, MAC))]));
+        note(ui, t, &crate::i18n::trf("Discord+'s built-in keyboard shortcuts. {keys} shows them anywhere.", &[("keys", &hint(COMBOS_TOGGLE, MAC))]));
         for (name, list) in groups(MAC) {
             subheading(ui, t, name);
             if let Some(n) = group_note(name) {
@@ -2604,7 +2604,7 @@ impl RustCord {
 
     fn language_tab(&mut self, ui: &mut Ui, t: &Theme) {
         section(ui, t, 0, "Select a Language");
-        note(ui, t, "Choose the language Discord uses for your account, in its official apps and emails. RustCord's own menus and settings follow it too.");
+        note(ui, t, "Choose the language Discord uses for your account, in its official apps and emails. Discord+'s own menus and settings follow it too.");
         if self.settings_ready(ui, t) {
             let current = self.setting_value("locale").and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| "en-US".into());
             let (flag, label) = LOCALES.iter().find(|(k, ..)| *k == current).map_or(("", current.as_str()), |(_, f, l)| (*f, *l));
@@ -2780,7 +2780,7 @@ impl RustCord {
     fn plugins_tab(&mut self, ui: &mut Ui, t: &Theme) {
         heading(ui, t, "Rencord Plugins");
         ui.label(
-            RichText::new(crate::i18n::tr("RustCord's built-in mod system. Plugins tagged \"Vencord port\" work like the Vencord plugin with the same name."))
+            RichText::new(crate::i18n::tr("Discord+'s built-in mod system. Plugins tagged \"Vencord port\" work like the Vencord plugin with the same name."))
                 .color(t.text_muted),
         );
         ui.add_space(12.0);
@@ -2879,8 +2879,8 @@ impl RustCord {
         heading(ui, t, "Themes");
         ui.label(
             RichText::new(crate::i18n::tr(
-                "RustCord uses a Vencord or BetterDiscord theme's colours (--background-primary, --text-normal, --brand-experiment, …), \
-                 the font it names if it's installed on this PC, and its wallpaper. A theme's layout can't be copied: RustCord draws its own.",
+                "Discord+ uses a Vencord or BetterDiscord theme's colours (--background-primary, --text-normal, --brand-experiment, …), \
+                 the font it names if it's installed on this PC, and its wallpaper. A theme's layout can't be copied: Discord+ draws its own.",
             ))
             .color(t.text_muted),
         );
@@ -2966,7 +2966,7 @@ impl RustCord {
         let themes = extra.local.take().unwrap_or_else(crate::theme_files::list);
 
         subheading(ui, t, "Local Themes");
-        note(ui, t, "Put theme files (.css) in RustCord's themes folder, or drop them onto this page.");
+        note(ui, t, "Put theme files (.css) in Discord+'s themes folder, or drop them onto this page.");
         let mut added = None;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
@@ -3039,7 +3039,7 @@ impl RustCord {
         ui.add_space(16.0);
         subheading(ui, t, "Wallpaper");
         let status = match (&self.theme_extra.wallpaper_texture, &self.theme_extra.wallpaper_error) {
-            (Some(_), _) => crate::i18n::tr("The theme's wallpaper is shown behind RustCord.").to_string(),
+            (Some(_), _) => crate::i18n::tr("The theme's wallpaper is shown behind Discord+.").to_string(),
             (None, Some(e)) => crate::i18n::trf("Couldn't load the theme's wallpaper: {e}", &[("e", e)]),
             (None, None) => crate::i18n::tr("Loading the theme's wallpaper…").to_string(),
         };
@@ -3052,7 +3052,7 @@ impl RustCord {
             if done {
                 self.save_prefs();
             }
-            note(ui, t, "How much of the wallpaper shows through RustCord's panels.");
+            note(ui, t, "How much of the wallpaper shows through Discord+'s panels.");
         }
     }
 }
@@ -3097,7 +3097,7 @@ impl RustCord {
             note(ui, t, "Cameras on macOS are experimental. Turn them on in Settings → Experimental → Cameras on macOS.");
         }
         let options: Vec<&str> = names.iter().map(String::as_str).collect();
-        if let Some(i) = choice_row(ui, t, "camera_device", "Camera", "The camera RustCord turns on in a call (the camera button in the call's controls).", &options, current) {
+        if let Some(i) = choice_row(ui, t, "camera_device", "Camera", "The camera Discord+ turns on in a call (the camera button in the call's controls).", &options, current) {
             if let Some(d) = devices.get(i) {
                 self.voice_ui.prefs.camera_device = Some(d.id.clone());
                 self.voice_ui.prefs.camera_device_name = Some(d.name.clone());
@@ -3191,7 +3191,7 @@ impl RustCord {
             }
         }
         if self.voice_ui.prefs.push_to_talk && self.voice_ui.prefs.ptt_key == 0 {
-            note(ui, t, "Until a shortcut is set, RustCord keeps sending while you speak.");
+            note(ui, t, "Until a shortcut is set, Discord+ keeps sending while you speak.");
         }
         ui.add_space(8.0);
     }
@@ -3278,7 +3278,7 @@ impl RustCord {
             ui,
             t,
             "Enable in-game overlay",
-            "Shows who is in your call over games in windowed or borderless mode. The overlay is a see-through window of RustCord's own: nothing is added to the game.",
+            "Shows who is in your call over games in windowed or borderless mode. The overlay is a see-through window of Discord+'s own: nothing is added to the game.",
             self.voice_ui.prefs.game_overlay,
         ) {
             self.voice_ui.prefs.game_overlay = v;
@@ -3366,7 +3366,7 @@ impl RustCord {
         } else if self.overlay.shortcut_taken {
             note(ui, t, "Another app is already using this shortcut.");
         } else {
-            note(ui, t, "While the overlay is on screen, RustCord takes this shortcut from other apps.");
+            note(ui, t, "While the overlay is on screen, Discord+ takes this shortcut from other apps.");
         }
     }
 
@@ -3449,8 +3449,8 @@ impl RustCord {
         match self.voice_ui.mic_test.as_ref().and_then(|m| m.error()) {
             Some(e) => ui.label(RichText::new(e).size(13.0).color(t.danger)),
             // (With automatic sensitivity, speech decides what is sent, not the level.)
-            None if auto => ui.label(RichText::new(crate::i18n::tr("Say something: RustCord plays your voice back the way others hear it.")).size(13.0).color(t.text_muted)),
-            None => ui.label(RichText::new(crate::i18n::tr("Say something: RustCord plays your voice back the way others hear it. The bright part of the meter is what gets sent.")).size(13.0).color(t.text_muted)),
+            None if auto => ui.label(RichText::new(crate::i18n::tr("Say something: Discord+ plays your voice back the way others hear it.")).size(13.0).color(t.text_muted)),
+            None => ui.label(RichText::new(crate::i18n::tr("Say something: Discord+ plays your voice back the way others hear it. The bright part of the meter is what gets sent.")).size(13.0).color(t.text_muted)),
         };
 
         ui.add_space(18.0);
@@ -3521,7 +3521,7 @@ impl RustCord {
         }
         subheading(ui, t, "Input Mode");
         let ptt = self.voice_ui.prefs.push_to_talk;
-        let activity = if auto { "RustCord sends while it hears you speak." } else { "RustCord sends while you speak, above the Input Sensitivity level." };
+        let activity = if auto { "Discord+ sends while it hears you speak." } else { "Discord+ sends while you speak, above the Input Sensitivity level." };
         for (on, title, desc) in [
             (false, "Voice Activity", activity),
             (true, "Push to Talk", "Your microphone is sent only while you hold the shortcut, in any app."),
@@ -3621,7 +3621,7 @@ impl RustCord {
             self.voice_ui.prefs.video_hardware_acceleration = v;
             self.voice_ui.changed();
         }
-        if let Some(v) = toggle_row(ui, t, "Debug logging", "Write more detail to RustCord's log file, for tracking down a problem.", self.prefs.debug_logging) {
+        if let Some(v) = toggle_row(ui, t, "Debug logging", "Write more detail to Discord+'s log file, for tracking down a problem.", self.prefs.debug_logging) {
             self.prefs.debug_logging = v;
             self.save_prefs();
         }
@@ -3727,7 +3727,7 @@ impl RustCord {
             ui.add_space(12.0);
             ui.vertical(|ui| {
                 ui.add_space(10.0);
-                ui.label(RichText::new("RustCord").font(bold_font(24.0)).color(t.header_primary));
+                ui.label(RichText::new("Discord+").font(bold_font(24.0)).color(t.header_primary));
                 ui.label(RichText::new(crate::i18n::trf("Version {version}", &[("version", &env!("CARGO_PKG_VERSION"))])).size(14.0).color(t.text_muted));
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -3746,7 +3746,7 @@ impl RustCord {
         ui.add_space(16.0);
         ui.label(crate::i18n::tr("A native Discord client written in Rust with egui. No Electron, no web runtime."));
         ui.add_space(8.0);
-        ui.label(crate::i18n::tr("Rencord is RustCord's mod system, inspired by Vencord. Turn its plugins on and off under Rencord Plugins."));
+        ui.label(crate::i18n::tr("Rencord is Discord+'s mod system, inspired by Vencord. Turn its plugins on and off under Rencord Plugins."));
         ui.add_space(12.0);
         ui.label(
             RichText::new(crate::i18n::tr("Unofficial and not endorsed by Discord. Third-party clients are against Discord's Terms of Service; use at your own risk.")).color(t.text_muted),
@@ -3756,11 +3756,11 @@ impl RustCord {
         let installed = self.updater.as_ref().is_some_and(|u| u.installs());
         if !installed {
             let why = if cfg!(windows) {
-                "This copy of RustCord wasn't installed with RustCordSetup, so it doesn't update itself. New versions are on GitHub."
+                "This copy of Discord+ wasn't installed with RustCordSetup, so it doesn't update itself. New versions are on GitHub."
             } else if cfg!(target_os = "macos") {
-                "This copy of RustCord doesn't update itself: it runs from the disk image, or from a folder it can't write to. Drag it into Applications to get updates. New versions are on GitHub."
+                "This copy of Discord+ doesn't update itself: it runs from the disk image, or from a folder it can't write to. Drag it into Applications to get updates. New versions are on GitHub."
             } else {
-                "This copy of RustCord wasn't installed with install.sh from a release download, so it doesn't update itself. A package manager (the AUR, for one) updates the copies it installed. New versions are on GitHub."
+                "This copy of Discord+ wasn't installed with install.sh from a release download, so it doesn't update itself. A package manager (the AUR, for one) updates the copies it installed. New versions are on GitHub."
             };
             note(ui, t, why);
         }
@@ -3771,13 +3771,13 @@ impl RustCord {
             return;
         };
         if installed {
-            let desc = "New versions are downloaded in the background and installed for the next time RustCord starts. RustCord looks for them on GitHub a minute after it starts and every 6 hours.";
+            let desc = "New versions are downloaded in the background and installed for the next time Discord+ starts. Discord+ looks for them on GitHub a minute after it starts and every 6 hours.";
             if let Some(on) = toggle_row(ui, t, "Update automatically", desc, updater.enabled()) {
                 updater.set_enabled(on);
             }
         } else {
             // Off unless switched on: until then this copy never contacts GitHub.
-            let desc = "RustCord looks on GitHub a minute after it starts and every 6 hours, and shows the green button at the top when a new version is out. Nothing is downloaded.";
+            let desc = "Discord+ looks on GitHub a minute after it starts and every 6 hours, and shows the green button at the top when a new version is out. Nothing is downloaded.";
             if let Some(on) = toggle_row(ui, t, "Check for new versions", desc, updater.enabled()) {
                 updater.set_enabled(on);
             }
@@ -3813,17 +3813,17 @@ fn update_status(status: &crate::updater::Status, automatic: bool) -> (String, S
     use crate::updater::Status;
     let mb = |bytes: u64| bytes as f64 / (1024.0 * 1024.0);
     match status {
-        Status::Idle if automatic => (concat!("RustCord ", env!("CARGO_PKG_VERSION")).into(), "Not checked for a newer version yet.".into()),
-        Status::Idle => (concat!("RustCord ", env!("CARGO_PKG_VERSION")).into(), "Automatic updates are off.".into()),
+        Status::Idle if automatic => (concat!("Discord+ ", env!("CARGO_PKG_VERSION")).into(), "Not checked for a newer version yet.".into()),
+        Status::Idle => (concat!("Discord+ ", env!("CARGO_PKG_VERSION")).into(), "Automatic updates are off.".into()),
         Status::Checking => ("Checking for updates\u{2026}".into(), String::new()),
         Status::UpToDate(at) => {
             let clock = crate::dates::format(at, crate::dates::Format::Time);
-            ("RustCord is up to date".into(), crate::i18n::trf("Checked at {clock}.", &[("clock", &clock)]))
+            ("Discord+ is up to date".into(), crate::i18n::trf("Checked at {clock}.", &[("clock", &clock)]))
         }
-        Status::Downloading { version, done, total } => (crate::i18n::trf("Downloading RustCord {version}\u{2026}", &[("version", version)]), crate::i18n::trf("{done} of {total} MB", &[("done", &format!("{:.1}", mb(*done))), ("total", &format!("{:.1}", mb(*total)))])),
-        Status::Installing(version) => (crate::i18n::trf("Installing RustCord {version}\u{2026}", &[("version", version)]), String::new()),
-        Status::Ready(version) => (crate::i18n::trf("RustCord {version} is ready", &[("version", version)]), "It's installed and starts the next time RustCord does. Restart to use it now.".into()),
-        Status::Available(version) => (crate::i18n::trf("RustCord {version} is out", &[("version", version)]), "Get it from the releases page.".into()),
+        Status::Downloading { version, done, total } => (crate::i18n::trf("Downloading Discord+ {version}\u{2026}", &[("version", version)]), crate::i18n::trf("{done} of {total} MB", &[("done", &format!("{:.1}", mb(*done))), ("total", &format!("{:.1}", mb(*total)))])),
+        Status::Installing(version) => (crate::i18n::trf("Installing Discord+ {version}\u{2026}", &[("version", version)]), String::new()),
+        Status::Ready(version) => (crate::i18n::trf("Discord+ {version} is ready", &[("version", version)]), "It's installed and starts the next time Discord+ does. Restart to use it now.".into()),
+        Status::Available(version) => (crate::i18n::trf("Discord+ {version} is out", &[("version", version)]), "Get it from the releases page.".into()),
         Status::Failed(e) => ("Couldn't update".into(), format!("{e}.")),
     }
 }

@@ -187,7 +187,7 @@ pub fn add(file: &Path) -> Result<String, String> {
 fn add_to(dir: &Path, file: &Path) -> Result<String, String> {
     let mut faces = Vec::new();
     read_faces(file, &mut faces);
-    let name = family_names(&faces).into_iter().next().ok_or("it isn't a text font RustCord can read")?;
+    let name = family_names(&faces).into_iter().next().ok_or("it isn't a text font Discord+ can read")?;
     let bytes = std::fs::read(file).map_err(|e| e.to_string())?;
     let copy = dir.join(file.file_name().ok_or("it has no name")?);
     match std::fs::read(&copy) {

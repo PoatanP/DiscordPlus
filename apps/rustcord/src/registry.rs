@@ -165,7 +165,7 @@ fn client() -> Result<reqwest::Client, String> {
 async fn post(client: &reqwest::Client, url: String, body: Value, asked: &[Id]) -> Result<Answer, String> {
     let mut resp = client.post(url).json(&body).send().await.map_err(|e| e.to_string())?;
     if resp.status() == reqwest::StatusCode::FORBIDDEN {
-        return Err("another RustCord (a reinstall, or another PC) has claimed this account's row; \
+        return Err("another Discord+ (a reinstall, or another PC) has claimed this account's row; \
                     it's free again 30 days after that one's last hello"
             .to_string());
     }

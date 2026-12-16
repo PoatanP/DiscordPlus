@@ -187,7 +187,7 @@ mod linux {
             "rustcord".into()
         }
         fn title(&self) -> String {
-            "RustCord".into()
+            "Discord+".into()
         }
         fn icon_pixmap(&self) -> Vec<ksni::Icon> {
             icon()
@@ -202,15 +202,15 @@ mod linux {
             // also offers Reset; its native message box asks first. There's
             // no confirmation dialog here yet, so it's left out.)
             vec![
-                StandardItem { label: "RustCord".into(), enabled: false, ..Default::default() }.into(),
+                StandardItem { label: "Discord+".into(), enabled: false, ..Default::default() }.into(),
                 MenuItem::Separator,
-                StandardItem { label: crate::i18n::tr("Open RustCord").into(), activate: Box::new(|t: &mut Tray| t.send(TrayAction::Open)), ..Default::default() }.into(),
+                StandardItem { label: crate::i18n::tr("Open Discord+").into(), activate: Box::new(|t: &mut Tray| t.send(TrayAction::Open)), ..Default::default() }.into(),
                 MenuItem::Separator,
                 StandardItem { label: crate::i18n::tr("Check For Updates...").into(), activate: Box::new(|t: &mut Tray| t.send(TrayAction::CheckForUpdates)), ..Default::default() }.into(),
                 StandardItem { label: crate::i18n::tr("About").into(), activate: Box::new(|t: &mut Tray| t.send(TrayAction::About)), ..Default::default() }.into(),
                 StandardItem { label: crate::i18n::tr("Restart").into(), activate: Box::new(|t: &mut Tray| t.send(TrayAction::Restart)), ..Default::default() }.into(),
                 MenuItem::Separator,
-                StandardItem { label: crate::i18n::tr("Quit RustCord").into(), activate: Box::new(|t: &mut Tray| t.send(TrayAction::Quit)), ..Default::default() }.into(),
+                StandardItem { label: crate::i18n::tr("Quit Discord+").into(), activate: Box::new(|t: &mut Tray| t.send(TrayAction::Quit)), ..Default::default() }.into(),
             ]
         }
         /// A panel restart takes the watcher away for a moment: keep the
@@ -1073,7 +1073,7 @@ mod win {
         nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
         nid.uCallbackMessage = WM_TRAY;
         nid.hIcon = tray_icon(icon);
-        let tip = wide("RustCord");
+        let tip = wide("Discord+");
         for (i, c) in tip.iter().take(nid.szTip.len() - 1).enumerate() {
             nid.szTip[i] = *c;
         }
@@ -1094,9 +1094,9 @@ mod win {
             AppendMenuW(menu, flags, id, w.as_ptr());
         };
         let separator = || AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
-        add(MF_STRING | MF_GRAYED, 0, "RustCord");
+        add(MF_STRING | MF_GRAYED, 0, "Discord+");
         separator();
-        add(MF_STRING, ID_OPEN, tr("Open RustCord"));
+        add(MF_STRING, ID_OPEN, tr("Open Discord+"));
         if let Some(call) = call {
             separator();
             let ticked = |on: bool| if on { MF_CHECKED } else { MF_UNCHECKED };
@@ -1115,10 +1115,10 @@ mod win {
         separator();
         add(MF_STRING, ID_UPDATES, tr("Check For Updates..."));
         add(MF_STRING, ID_ABOUT, tr("About"));
-        add(MF_STRING, ID_RESET, tr("Reset RustCord"));
+        add(MF_STRING, ID_RESET, tr("Reset Discord+"));
         separator();
         add(MF_STRING, ID_RESTART, tr("Restart"));
-        add(MF_STRING, ID_QUIT, tr("Quit RustCord"));
+        add(MF_STRING, ID_QUIT, tr("Quit Discord+"));
         SetMenuDefaultItem(menu, ID_OPEN as u32, 0);
         let mut pt = POINT { x: 0, y: 0 };
         GetCursorPos(&mut pt);
@@ -1150,8 +1150,8 @@ mod win {
                     ID_DEAFEN => send(TrayAction::ToggleDeafen),
                     ID_VOICE_SETTINGS => send(TrayAction::VoiceSettings),
                     ID_RESET => {
-                        let text = wide(crate::i18n::tr("Reset RustCord?\n\nThis logs you out, clears RustCord's cache and resets all of its settings. RustCord restarts afterwards."));
-                        let title = wide(crate::i18n::tr("Reset RustCord"));
+                        let text = wide(crate::i18n::tr("Reset Discord+?\n\nThis logs you out, clears Discord+'s cache and resets all of its settings. Discord+ restarts afterwards."));
+                        let title = wide(crate::i18n::tr("Reset Discord+"));
                         if MessageBoxW(hwnd, text.as_ptr(), title.as_ptr(), MB_YESNO | MB_ICONWARNING | MB_SETFOREGROUND) == IDYES {
                             send(TrayAction::Reset);
                         }

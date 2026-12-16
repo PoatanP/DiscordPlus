@@ -1196,9 +1196,9 @@ impl RustCord {
     /// keep it: otherwise the next start just asks for a login again (#62).
     fn keep_login(&mut self, id: Id, token: &str) {
         const NOT_KEPT: &str = if cfg!(target_os = "linux") {
-            "RustCord couldn't save your login, so you'll have to log in again next time. Turn on your desktop's keyring (KDE Wallet or GNOME Keyring) to keep it."
+            "Discord+ couldn't save your login, so you'll have to log in again next time. Turn on your desktop's keyring (KDE Wallet or GNOME Keyring) to keep it."
         } else {
-            "RustCord couldn't save your login in the system's credential store, so you'll have to log in again next time."
+            "Discord+ couldn't save your login in the system's credential store, so you'll have to log in again next time."
         };
         if !self.accounts.add(id, token) && !self.toasts.iter().any(|t| t.text == NOT_KEPT) {
             self.toast(NOT_KEPT, true);
@@ -3077,7 +3077,7 @@ impl RustCord {
     /// testing server, "RustCord Testing Branch" or the one
     /// `RUSTCORD_DEV_SERVER` names.
     fn testing_server(&self) -> Option<(Id, Vec<Id>)> {
-        let name = crate::diagnostics::dev_var("RUSTCORD_DEV_SERVER").unwrap_or_else(|_| "RustCord Testing Branch".into());
+        let name = crate::diagnostics::dev_var("RUSTCORD_DEV_SERVER").unwrap_or_else(|_| "Discord+ Testing Branch".into());
         self.store.guilds.values().find(|g| g.guild.name == name).map(|g| (g.guild.id, g.channels.clone()))
     }
 

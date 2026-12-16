@@ -134,7 +134,7 @@ impl RustCord {
     pub fn title_bar(&mut self, ctx: &egui::Context) {
         let t = self.theme.clone();
         let location: Option<(Option<String>, String)> = match self.screen {
-            Screen::Login => Some((None, "RustCord".into())),
+            Screen::Login => Some((None, "Discord+".into())),
             Screen::Main if self.discover.is_some() => Some((Some("discover:".into()), crate::i18n::tr("Discover").into())),
             Screen::Main => match self.current_guild {
                 Some(crate::app::FAVORITES) => Some((Some(format!("glyph:{}", icon::STAR)), crate::i18n::tr("Favourites").into())),
@@ -219,7 +219,7 @@ impl RustCord {
                     // on its release page.
                     let out = self.updater.as_ref().filter(|u| !u.installs()).and_then(|u| if let crate::updater::Status::Available(v) = u.status() { Some(v) } else { None });
                     let tip = match &out {
-                        Some(version) => crate::i18n::trf("RustCord {version} is out", &[("version", version)]),
+                        Some(version) => crate::i18n::trf("Discord+ {version} is out", &[("version", version)]),
                         None => crate::i18n::tr(if ready { updates::READY } else { updates::DOWNLOADING }).to_string(),
                     };
                     let clicked = ready && b.on_hover_text(tip).on_hover_cursor(egui::CursorIcon::PointingHand).clicked();

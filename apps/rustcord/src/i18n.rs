@@ -269,6 +269,8 @@ mod tests {
     fn labels_follow_the_language_and_fall_back_to_english() {
         assert_eq!(tr_in(lang("fr"), "Cancel"), "Annuler");
         assert_eq!(tr_in(lang("de"), "Cancel"), "Abbrechen");
+        // Renamed by build.rs, as the source's texts are.
+        assert_eq!(tr_in(lang("de"), "Quit Discord+"), "Discord+ beenden");
         assert_eq!(tr_in(lang("ja"), "Cancel"), "キャンセル");
         assert_eq!(tr_in(lang("ru"), "Cancel"), "Отмена");
         assert_eq!(tr_in(lang("fr"), "Not a label anywhere"), "Not a label anywhere");

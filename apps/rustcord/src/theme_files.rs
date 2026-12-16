@@ -39,7 +39,7 @@ pub fn dir() -> Option<PathBuf> {
 
 /// The folder, made if it isn't there yet.
 pub fn ensure_dir() -> std::io::Result<PathBuf> {
-    let dir = dir().ok_or_else(|| std::io::Error::other("RustCord has no config folder"))?;
+    let dir = dir().ok_or_else(|| std::io::Error::other("Discord+ has no config folder"))?;
     std::fs::create_dir_all(&dir)?;
     Ok(dir)
 }

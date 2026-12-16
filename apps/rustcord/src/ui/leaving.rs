@@ -202,7 +202,7 @@ impl RustCord {
         let t = self.theme.clone();
         // Discord's confirm dialog, above any other (links open from profiles
         // and other dialogs too).
-        let alert = Alert::new("leaving", crate::i18n::tr("Leaving RustCord"), Button::primary("Visit Site")).subtitle(crate::i18n::tr("This link is taking you to the following website")).cancel("Go Back").order(Order::Tooltip);
+        let alert = Alert::new("leaving", crate::i18n::tr("Leaving Discord+"), Button::primary("Visit Site")).subtitle(crate::i18n::tr("This link is taking you to the following website")).cancel("Go Back").order(Order::Tooltip);
         let answer = alert.show(ctx, &t, |ui| {
             egui::Frame::none().fill(Color32::from_black_alpha(46)).rounding(6.0).inner_margin(10.0).show(ui, |ui| {
                 ui.set_width(ui.available_width());

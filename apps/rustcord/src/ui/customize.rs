@@ -258,7 +258,7 @@ impl RustCord {
         }
 
         section(ui, t, 1, "Wallpaper");
-        note(ui, t, "A picture, GIF or video from this PC behind all of RustCord, in place of a theme's own. Videos play without sound, and everything stands still while RustCord isn't in front.");
+        note(ui, t, "A picture, GIF or video from this PC behind all of Discord+, in place of a theme's own. Videos play without sound, and everything stands still while Discord+ isn't in front.");
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             if secondary_button(ui, t, "Choose a File…").clicked() {

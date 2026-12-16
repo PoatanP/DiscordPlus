@@ -14,7 +14,7 @@ pub const GREEN: Color32 = Color32::from_rgb(0x3d, 0x9e, 0x60);
 pub const READY: &str = "Update Ready!";
 pub const DOWNLOADING: &str = "Downloading Update";
 const LEAVE_TITLE: &str = "Briefly leave voice?";
-const LEAVE_BODY: &str = "Updating RustCord while in a voice channel will cause you to leave briefly. You\u{2019}re probably going to update anyway but, you know, just warning you.";
+const LEAVE_BODY: &str = "Updating Discord+ while in a voice channel will cause you to leave briefly. You\u{2019}re probably going to update anyway but, you know, just warning you.";
 const LEAVE_CONFIRM: &str = "Update anyway!";
 
 impl RustCord {

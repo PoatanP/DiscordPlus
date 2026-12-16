@@ -74,6 +74,14 @@ fn main() {
     translations();
 }
 
+/// This fork is called Discord+: the translations (one per line) are renamed as
+/// they're packed, so the files stay upstream's. Texts about RustCord itself keep its name.
+fn renamed(json: &str) -> String {
+    const UPSTREAM: [&str; 5] = ["RustCord's GitHub", "RustCord badge", "I use RustCord", "RustCord community", "Using RustCord right now"];
+    let line = |l: &str| if UPSTREAM.iter().any(|u| l.contains(u)) { l.to_string() } else { l.replace("RustCord", "Discord+").replace("Discord+Setup", "RustCordSetup") };
+    json.lines().map(line).collect::<Vec<_>>().join("\n")
+}
+
 /// RustCord's translations, i18n/<locale>.json (English → text, or English →
 /// {"plural": "n", "one": "…", "other": "…", "=0": "…"}), as one deflated
 /// pack per language for src/i18n.rs: every English text any language
@@ -115,7 +123,7 @@ fn translations() {
     let mut langs: Vec<(String, serde_json::Map<String, serde_json::Value>)> = Vec::new();
     for path in &files {
         let locale = path.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_string();
-        match std::fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|s| serde_json::from_str(&s).map_err(|e| e.to_string())) {
+        match std::fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|s| serde_json::from_str(&renamed(&s)).map_err(|e| e.to_string())) {
             Ok(serde_json::Value::Object(map)) => langs.push((locale, map)),
             Ok(_) => problems.push(format!("{locale}.json: not a JSON object")),
             Err(e) => problems.push(format!("{locale}.json: {e}")),

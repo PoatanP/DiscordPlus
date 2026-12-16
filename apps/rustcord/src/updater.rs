@@ -376,7 +376,7 @@ fn staged_program(exe: &Path) -> PathBuf {
 /// restarts.
 #[cfg(target_os = "linux")]
 fn install_tarball(file: &Path, exe: &Path, version: &str) -> Result<(), String> {
-    let unpack_failed = |e: &dyn std::fmt::Display| crate::i18n::trf("Couldn't unpack RustCord {version} ({e})", &[("version", &version), ("e", &e)]);
+    let unpack_failed = |e: &dyn std::fmt::Display| crate::i18n::trf("Couldn't unpack Discord+ {version} ({e})", &[("version", &version), ("e", &e)]);
     // (Next to the download, in the update's own folder: see `work_dir`.)
     let unpack = file.with_file_name("unpacked");
     std::fs::create_dir(&unpack).map_err(|e| unpack_failed(&e))?;
@@ -386,7 +386,7 @@ fn install_tarball(file: &Path, exe: &Path, version: &str) -> Result<(), String>
             return Err(unpack_failed(&tar));
         }
         let program = unpack.join(format!("RustCord-{version}-linux-x86_64")).join("rustcord");
-        replace_program(&program, exe).map_err(|e| crate::i18n::trf("Couldn't put RustCord {version} in place ({e})", &[("version", &version), ("e", &e)]))
+        replace_program(&program, exe).map_err(|e| crate::i18n::trf("Couldn't put Discord+ {version} in place ({e})", &[("version", &version), ("e", &e)]))
     })();
     let _ = std::fs::remove_dir_all(&unpack);
     result
@@ -427,7 +427,7 @@ fn writable(dir: &Path) -> bool {
 #[cfg(target_os = "macos")]
 fn install_dmg(file: &Path, app: &Path, version: &str) -> Result<(), String> {
     use std::process::Command;
-    let unpack_failed = |e: &dyn std::fmt::Display| crate::i18n::trf("Couldn't unpack RustCord {version} ({e})", &[("version", &version), ("e", &e)]);
+    let unpack_failed = |e: &dyn std::fmt::Display| crate::i18n::trf("Couldn't unpack Discord+ {version} ({e})", &[("version", &version), ("e", &e)]);
     // (Next to the download, in the update's own folder: see `work_dir`.)
     let mount = file.with_file_name("mounted");
     std::fs::create_dir(&mount).map_err(|e| unpack_failed(&e))?;
@@ -455,7 +455,7 @@ fn install_dmg(file: &Path, app: &Path, version: &str) -> Result<(), String> {
     }
     swap_app(&staged, app).map_err(|e| {
         let _ = std::fs::remove_dir_all(&staged);
-        crate::i18n::trf("Couldn't put RustCord {version} in place ({e})", &[("version", &version), ("e", &e)])
+        crate::i18n::trf("Couldn't put Discord+ {version} in place ({e})", &[("version", &version), ("e", &e)])
     })
 }
 
@@ -485,8 +485,8 @@ fn run_installer(file: &Path, dir: &Path, version: &str) -> Result<(), String> {
         .status();
     match result {
         Ok(s) if s.success() => Ok(()),
-        Ok(s) => Err(crate::i18n::trf("RustCord {version}'s installer failed (exit code {code})", &[("version", &version), ("code", &s.code().unwrap_or(-1))])),
-        Err(e) => Err(crate::i18n::trf("Couldn't start RustCord {version}'s installer ({e})", &[("version", &version), ("e", &e)])),
+        Ok(s) => Err(crate::i18n::trf("Discord+ {version}'s installer failed (exit code {code})", &[("version", &version), ("code", &s.code().unwrap_or(-1))])),
+        Err(e) => Err(crate::i18n::trf("Couldn't start Discord+ {version}'s installer ({e})", &[("version", &version), ("e", &e)])),
     }
 }
 
@@ -650,20 +650,20 @@ async fn update(client: &reqwest::Client, install: &Install, installed: &str, be
         release["assets"].as_array().into_iter().flatten().find(|a| a["name"] == file).and_then(|a| Some((a["browser_download_url"].as_str()?.to_string(), a["size"].as_u64().unwrap_or(0))))
     };
     let (Some((url, size)), Some((sum_url, _))) = (asset(&name), asset(&format!("{name}.sha256"))) else {
-        let missing = if cfg!(windows) { "RustCord {version} has no Windows installer yet" } else { "RustCord {version} has no download for this system yet" };
+        let missing = if cfg!(windows) { "Discord+ {version} has no Windows installer yet" } else { "Discord+ {version} has no download for this system yet" };
         return Err(crate::i18n::trf(missing, &[("version", &version)]));
     };
-    let unsigned = if cfg!(windows) { "RustCord {version}'s installer isn't signed" } else { "RustCord {version}'s download isn't signed" };
+    let unsigned = if cfg!(windows) { "Discord+ {version}'s installer isn't signed" } else { "Discord+ {version}'s download isn't signed" };
     let Some((sig_url, _)) = asset(&format!("{name}.sig")) else {
         return Err(crate::i18n::trf(unsigned, &[("version", &version)]));
     };
     if !url.starts_with(DOWNLOADS) || !sum_url.starts_with(DOWNLOADS) || !sig_url.starts_with(DOWNLOADS) {
-        let elsewhere = if cfg!(windows) { "RustCord {version}'s installer isn't on RustCord's release page" } else { "RustCord {version}'s download isn't on RustCord's release page" };
+        let elsewhere = if cfg!(windows) { "Discord+ {version}'s installer isn't on Discord+'s release page" } else { "Discord+ {version}'s download isn't on Discord+'s release page" };
         return Err(crate::i18n::trf(elsewhere, &[("version", &version)]));
     }
-    let failed = |e: reqwest::Error| crate::i18n::trf("Couldn't download RustCord {version} ({e})", &[("version", &version), ("e", &e)]);
+    let failed = |e: reqwest::Error| crate::i18n::trf("Couldn't download Discord+ {version} ({e})", &[("version", &version), ("e", &e)]);
     let sums = client.get(&sum_url).send().await.and_then(|r| r.error_for_status()).map_err(failed)?.text().await.map_err(failed)?;
-    let expected = sums.split_whitespace().next().filter(|h| h.len() == 64).ok_or_else(|| crate::i18n::trf("RustCord {version}'s checksum file is unreadable", &[("version", &version)]))?.to_ascii_lowercase();
+    let expected = sums.split_whitespace().next().filter(|h| h.len() == 64).ok_or_else(|| crate::i18n::trf("Discord+ {version}'s checksum file is unreadable", &[("version", &version)]))?.to_ascii_lowercase();
     let signature = client.get(&sig_url).send().await.and_then(|r| r.error_for_status()).map_err(failed)?.text().await.map_err(failed)?;
     // (Checked before downloading too: an unsigned release isn't downloaded at all.)
     if !signed_by(&UPDATE_KEY, &version, &expected, &signature) {
@@ -700,7 +700,7 @@ async fn update(client: &reqwest::Client, install: &Install, installed: &str, be
         if got == expected && signed_by(&UPDATE_KEY, &version, &got, &signature) {
             Ok(())
         } else {
-            Err(crate::i18n::trf("RustCord {version}'s download was damaged (its checksum doesn't match)", &[("version", &version)]))
+            Err(crate::i18n::trf("Discord+ {version}'s download was damaged (its checksum doesn't match)", &[("version", &version)]))
         }
     }
     .await;
