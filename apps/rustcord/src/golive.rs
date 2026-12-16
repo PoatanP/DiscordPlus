@@ -297,9 +297,11 @@ pub(crate) fn upload(ctx: &egui::Context, slot: &mut Option<egui::TextureHandle>
     // per-pixel conversion (a 1440p frame is 14.7 MB, many times a second).
     let pixels: Vec<Color32> = bytemuck::cast_slice::<u8, Color32>(&f.rgba[..w * h * 4]).to_vec();
     let img = egui::ColorImage { size: [w, h], pixels };
+    // Mipmaps: a 1440p stream in a small stage otherwise skips pixels, and its text shimmers.
+    let options = egui::TextureOptions::LINEAR.with_mipmap_mode(Some(egui::TextureFilter::Linear));
     match slot {
-        Some(t) => t.set(img, egui::TextureOptions::LINEAR),
-        None => *slot = Some(ctx.load_texture(name, img, egui::TextureOptions::LINEAR)),
+        Some(t) => t.set(img, options),
+        None => *slot = Some(ctx.load_texture(name, img, options)),
     }
 }
 

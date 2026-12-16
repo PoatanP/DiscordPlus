@@ -258,7 +258,8 @@ fn call_codecs() -> Value {
 }
 
 /// RustCord: other people's cameras. The video SSRCs an announcement (opcode 12) gives
-/// its user: `None` when it says nothing about video, an empty list when the camera is off.
+/// its user, the sharpest first: `None` when it says nothing about video, an empty list
+/// when the camera is off.
 fn camera_sources(data: &Value) -> Option<Vec<(u32, Option<u32>)>> {
     let ssrc = |value: &Value| value.as_u64().and_then(|v| u32::try_from(v).ok()).filter(|v| *v != 0);
     let streams = data.get("streams").and_then(Value::as_array);
@@ -274,20 +275,26 @@ fn camera_sources(data: &Value) -> Option<Vec<(u32, Option<u32>)>> {
                 && stream.get("active").and_then(Value::as_bool) != Some(false)
                 && let Some(value) = ssrc(&stream["ssrc"])
             {
-                sources.push((value, ssrc(&stream["rtx_ssrc"])));
+                sources.push((stream["quality"].as_u64().unwrap_or(0), (value, ssrc(&stream["rtx_ssrc"]))));
             }
         }
-        if streams.is_none() && let Some(value) = primary.and_then(ssrc) {
-            sources.push((value, ssrc(&data["rtx_ssrc"])));
+        // (A main SSRC with no active stream beside it: a camera nobody has asked for yet.)
+        if sources.is_empty() && let Some(value) = primary.and_then(ssrc) {
+            sources.push((0, (value, ssrc(&data["rtx_ssrc"]))));
         }
     }
-    Some(sources)
+    sources.sort_by_key(|(quality, _)| std::cmp::Reverse(*quality));
+    Some(sources.into_iter().map(|(_, source)| source).collect())
 }
 
 struct CameraDecoder {
     queue: crate::video_receive::DecoderQueue,
     lost: crate::video_receive::Lost,
     reference_source: Option<u32>,
+    /// The sharpest picture they announced: the one asked for.
+    best: u32,
+    /// Pictures decoded as of the last look, for the log.
+    logged_pictures: u64,
     /// (For whether the camera is hidden on this screen.)
     feeds: Arc<crate::CameraFeeds>,
 }
@@ -475,14 +482,14 @@ pub(crate) async fn send(ws: &mut Socket, message: Message) -> Result<(), &'stat
         .map_err(|_| "Voice signaling write timed out")?
         .map_err(|_| "Voice signaling disconnected")
 }
-/// Media sink wants (op 15) as Discord web sends them: every source at
-/// `any` quality, but the cameras hidden on this screen ("Disable Video") at
-/// 0, so the server stops forwarding them. Written out by hand for web's key
+/// Media sink wants (op 15) as Discord web sends them: each camera by its SSRC
+/// (the server doesn't reliably forward one asked for only as `any`), the ones
+/// hidden on this screen ("Disable Video") at 0, so it stops forwarding them. Written out by hand for web's key
 /// order (a JS object lists number keys first, ascending, then `any`).
-fn sink_wants(unwanted: &[u32]) -> String {
+fn sink_wants(wants: &[(u32, u8)]) -> String {
     let mut d = String::from("{");
-    for ssrc in unwanted {
-        d.push_str(&format!("\"{ssrc}\":0,"));
+    for (ssrc, quality) in wants {
+        d.push_str(&format!("\"{ssrc}\":{quality},"));
     }
     d.push_str("\"any\":100}");
     format!("{{\"op\":15,\"d\":{d}}}")
@@ -729,8 +736,9 @@ pub(crate) async fn run(
     let mut receive_reports = crate::video_feedback::ReceiveReports::new(std::time::Instant::now());
     let mut transport_feedback = crate::transport_feedback::TransportFeedback::new(std::time::Instant::now());
     let mut next_sink_wants = Instant::now();
-    // Video SSRCs of cameras hidden here (sorted), wanted at quality 0.
-    let mut unwanted: Vec<u32> = Vec::new();
+    // The cameras' video SSRCs (sorted) and the quality each is wanted at: 0 when hidden here.
+    let mut wants: Vec<(u32, u8)> = Vec::new();
+    let mut next_camera_log = Instant::now() + Duration::from_secs(10);
     // Users whose cameras are hidden here (sorted), as of the last look.
     let mut hidden_before: Vec<u64> = Vec::new();
     let mut next_receive_report = Instant::now();
@@ -1053,12 +1061,26 @@ pub(crate) async fn run(
                     for &user in &hidden {
                         receivers.forget_keyframe(user);
                     }
-                    // Hidden or shown again: tell the server now.
-                    let mut hidden_ssrcs: Vec<u32> = hidden.iter().flat_map(|&u| receivers.sources_of(u)).collect();
-                    hidden_ssrcs.sort_unstable();
-                    if hidden_ssrcs != unwanted {
-                        unwanted = hidden_ssrcs;
+                    // A camera came, went, was hidden or shown again: tell the server now.
+                    let mut wanted: Vec<(u32, u8)> = hidden.iter().flat_map(|&u| receivers.sources_of(u)).map(|ssrc| (ssrc, 0)).collect();
+                    wanted.extend(decoders.iter().filter(|(user, _)| hidden.binary_search(user).is_err()).map(|(_, d)| (d.best, 100)));
+                    wanted.sort_unstable();
+                    if wanted != wants {
+                        wants = wanted;
                         next_sink_wants = now;
+                    }
+                    if now >= next_camera_log {
+                        next_camera_log = now + Duration::from_secs(10);
+                        let stats = receivers.take_stats();
+                        for (user, decoder) in decoders.iter_mut().filter(|(user, _)| hidden.binary_search(user).is_err()) {
+                            let pictures = decoder.queue.counters.pictures.load(Atomic::Relaxed);
+                            if pictures == decoder.logged_pictures {
+                                log::warn!("camera of {user}: no picture in the last 10 s ({pictures} before; all cameras: {} packets of unknown SSRC, {} pictures incomplete, {} complete)", stats.unknown_ssrc, stats.incomplete, stats.complete);
+                            } else if decoder.logged_pictures == 0 {
+                                log::info!("camera of {user}: showing ({pictures} pictures)");
+                            }
+                            decoder.logged_pictures = pictures;
+                        }
                     }
                     for media in receivers.take_keyframe_requests(wall) {
                         let (header, body) = crate::video_receive::pli(ssrc, media);
@@ -1066,7 +1088,7 @@ pub(crate) async fn run(
                     }
                     // The server forwards video only to those who keep asking for it.
                     if now >= next_sink_wants {
-                        send(&mut ws, Message::Text(sink_wants(&unwanted).into())).await?;
+                        send(&mut ws, Message::Text(sink_wants(&wants).into())).await?;
                         next_sink_wants = now + Duration::from_secs(5);
                     }
                     if now >= next_receive_report {
@@ -1524,28 +1546,34 @@ pub(crate) async fn run(
                                 if user != credentials.user && let Some(sources) = camera_sources(data) {
                                     let keep: Vec<u32> = sources.iter().map(|(ssrc, _)| *ssrc).collect();
                                     receivers.retain_user_sources(user, &keep);
-                                    let mut bound = false;
+                                    let mut best = None;
                                     for (media, rtx) in sources {
                                         if media != ssrc && media != video_ssrc && receivers.announce(user, media).is_ok() {
-                                            bound = true;
+                                            best = best.or(Some(media));
                                             if let Some(rtx) = rtx {
                                                 let _ = receivers.announce_rtx(media, rtx);
                                             }
                                         }
                                     }
-                                    if !bound {
-                                        receivers.remove(user);
-                                        decoders.remove(&user);
-                                        feeds.remove(user);
-                                    } else {
+                                    if let Some(best) = best {
                                         if !decoders.contains_key(&user)
                                             && decoders.len() < crate::video_receive::MAX_SOURCES
                                             && let Ok((queue, lost)) = crate::video_receive::spawn_decoder(feeds.add(user))
                                         {
-                                            decoders.insert(user, CameraDecoder { queue, lost, reference_source: None, feeds: feeds.clone() });
+                                            log::info!("camera of {user}: on ({} sizes)", keep.len());
+                                            decoders.insert(user, CameraDecoder { queue, lost, reference_source: None, best, logged_pictures: 0, feeds: feeds.clone() });
+                                        }
+                                        if let Some(decoder) = decoders.get_mut(&user) {
+                                            decoder.best = best;
                                         }
                                         receivers.require_keyframe(user);
                                         next_sink_wants = Instant::now();
+                                    } else {
+                                        if decoders.remove(&user).is_some() {
+                                            log::info!("camera of {user}: off");
+                                        }
+                                        receivers.remove(user);
+                                        feeds.remove(user);
                                     }
                                 }
                             }
@@ -1620,11 +1648,24 @@ mod tests {
     use opus2::Decoder;
 
     #[test]
-    fn hidden_cameras_are_wanted_at_zero_like_web() {
+    fn a_cameras_sharpest_active_picture_comes_first() {
+        let of = |d: Value| camera_sources(&d);
+        let two = json!([{"type":"video","ssrc":50,"rtx_ssrc":51,"quality":50,"active":true},{"type":"video","ssrc":52,"rtx_ssrc":53,"quality":100,"active":true}]);
+        assert_eq!(of(json!({"video_ssrc":50,"streams":two})), Some(vec![(52, Some(53)), (50, Some(51))]));
+        // On, though no stream of it is listed or active yet.
+        assert_eq!(of(json!({"video_ssrc":50,"rtx_ssrc":51,"streams":[]})), Some(vec![(50, Some(51))]));
+        assert_eq!(of(json!({"video_ssrc":50,"rtx_ssrc":51,"streams":[{"type":"video","ssrc":50,"active":false}]})), Some(vec![(50, Some(51))]));
+        // Off, and nothing said.
+        assert_eq!(of(json!({"video_ssrc":0,"streams":[{"type":"video","ssrc":50,"active":false}]})), Some(vec![]));
+        assert_eq!(of(json!({"audio_ssrc":43})), None);
+    }
+
+    #[test]
+    fn cameras_are_wanted_by_ssrc_and_hidden_ones_at_zero_like_web() {
         assert_eq!(sink_wants(&[]), r#"{"op":15,"d":{"any":100}}"#);
-        let wants: Value = serde_json::from_str(&sink_wants(&[999, 1000])).unwrap();
-        assert_eq!(wants, json!({"op":15,"d":{"999":0,"1000":0,"any":100}}));
-        assert_eq!(sink_wants(&[999, 1000]), r#"{"op":15,"d":{"999":0,"1000":0,"any":100}}"#);
+        let wants: Value = serde_json::from_str(&sink_wants(&[(999, 0), (1000, 100)])).unwrap();
+        assert_eq!(wants, json!({"op":15,"d":{"999":0,"1000":100,"any":100}}));
+        assert_eq!(sink_wants(&[(999, 0), (1000, 100)]), r#"{"op":15,"d":{"999":0,"1000":100,"any":100}}"#);
     }
     fn credentials(server: u64) -> Credentials {
         Credentials {

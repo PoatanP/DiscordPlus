@@ -316,7 +316,8 @@ impl RustCord {
             } else {
                 self.camera_texture(ctx)
             }
-        } else if self.voice_ui.video_disabled(user) {
+        } else if self.voice_ui.video_disabled(user) || !self.voice.as_ref().is_some_and(|v| self.store.voice_flags_in(v.channel, user).video) {
+            // (Off: a last picture doesn't stay.)
             self.camera.remote.remove(&user.0);
             None
         } else {

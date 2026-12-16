@@ -839,7 +839,8 @@ async fn a_peers_camera_keeps_decoding_complete_pictures_after_a_gap() {
                     if value["op"] == 3 {
                         text(&mut ws, json!({"op":6,"d":{"t":value["d"]["t"]}})).await;
                     }
-                    if value["op"] == 15 && let Some(tx) = wanted_tx.take() {
+                    // (Sent only once his camera is asked for by its SSRC.)
+                    if value["op"] == 15 && value["d"]["50"] == 100 && let Some(tx) = wanted_tx.take() {
                         assert_eq!(value["d"]["any"], 100);
                         let _ = tx.send(());
                     }
