@@ -32,6 +32,18 @@ fn welcome_apps_tag(g: Id) -> String {
     format!("welcome:apps:{g}")
 }
 
+/// What the message toolbar offers while Shift is held, besides its usual tools.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Quick {
+    CopyId,
+    CopyLink,
+    MarkUnread,
+    /// Add it, or take it away.
+    Bookmark(bool),
+    Thread,
+    Delete,
+}
+
 pub enum UiAction {
     /// The DM start header's Add Friend / Accept (true), Remove Friend / Unblock (false).
     Relationship { user: Id, add: bool },
@@ -61,7 +73,8 @@ pub enum UiAction {
     React { channel: Id, msg: Id, emoji: ReactionEmoji, burst: bool, location: &'static str },
     Reply { channel: Id, msg: Id },
     StartEdit { channel: Id, msg: Id },
-    Delete(Id, Id),
+    /// The toolbar's shortcuts while Shift is held.
+    Quick(Id, Id, Quick),
     Forward { channel: Id, msg: Id },
     OpenPicker { channel: Id, msg: Id, pos: Pos2 },
     OpenProfile { user: Box<User>, guild: Option<Id>, pos: Pos2 },
@@ -1925,11 +1938,24 @@ impl RustCord {
             UiAction::Block(user) => self.api("block-user", reqwest::Method::PUT, format!("/users/@me/relationships/{user}"), Some(serde_json::json!({ "type": 2 }))),
             UiAction::Retry(ch) => self.retry_load(ch),
             UiAction::RetrySend(ch, msg) => self.retry_message(ch, msg),
-            UiAction::Delete(ch, msg) => {
-                if let Some(m) = self.store.message(ch, msg).cloned() {
-                    self.ask_delete(m);
+            UiAction::Quick(ch, msg, quick) => match quick {
+                Quick::CopyId => self.ctx.copy_text(msg.to_string()),
+                Quick::CopyLink => self.copy_link(ch, msg),
+                Quick::MarkUnread => self.mark_unread(ch, msg),
+                Quick::Bookmark(true) => self.save_message(ch, msg, None, crate::saved::Source::ContextMenu),
+                Quick::Bookmark(false) => self.unsave_message(ch, msg),
+                Quick::Thread => {
+                    if let Some(m) = self.store.message(ch, msg).cloned() {
+                        self.start_thread_from(&m, "Message");
+                    }
                 }
-            }
+                // (`ask_delete` skips the question while Shift is held.)
+                Quick::Delete => {
+                    if let Some(m) = self.store.message(ch, msg).cloned() {
+                        self.ask_delete(m);
+                    }
+                }
+            },
             UiAction::DiscardSend(ch, msg) => {
                 if self.store.message(ch, msg).is_some_and(|m| m.meta.failed) {
                     self.delete_message(ch, msg);
@@ -3242,10 +3268,12 @@ impl RustCord {
             });
     }
 
-    /// Discord-style floating action bar on the hovered message.
-    fn hover_toolbar_ui(&self, ui: &mut Ui, m: &Message, rect: Rect, me: Option<Id>, actions: &mut Vec<UiAction>) {
+    /// Discord-style floating action bar on the hovered message. With Shift
+    /// held over it (`hovered`), Discord's shortcuts instead, ending in a
+    /// Delete that doesn't ask.
+    fn hover_toolbar_ui(&self, ui: &mut Ui, m: &Message, rect: Rect, me: Option<Id>, hovered: bool, actions: &mut Vec<UiAction>) {
         enum Tool<'a> {
-            Delete,
+            Quick(Quick),
             React(&'a str),
             AddReaction,
             Reply,
@@ -3255,24 +3283,42 @@ impl RustCord {
         }
         let t = &self.theme;
         let live = !m.meta.deleted && !m.meta.pending && !m.meta.failed;
+        let mine = Some(m.author.id) == me;
+        let can_react = self.can_add_reactions(m.channel_id);
         let mut tools = Vec::new();
         let quick = self.quick_reactions(3);
-        // With Shift held: delete without asking. First, so that no other button moves.
-        if live && ui.input(|i| i.modifiers.shift) && (Some(m.author.id) == me || self.can_manage_messages(m.channel_id)) {
-            tools.push(Tool::Delete);
-        }
-        if live {
-            if self.can_add_reactions(m.channel_id) {
-                tools.extend(quick.iter().map(|e| Tool::React(e.as_str())));
-                tools.push(Tool::AddReaction);
+        if live && hovered && ui.input(|i| i.modifiers.shift) {
+            tools.extend([Quick::CopyId, Quick::CopyLink, Quick::MarkUnread].map(Tool::Quick));
+            if self.can_save(m.channel_id, m.id) {
+                tools.push(Tool::Quick(Quick::Bookmark(!self.saved.is_bookmarked(m.id))));
+            }
+            if self.can_create_thread(m) {
+                tools.push(Tool::Quick(Quick::Thread));
             }
             tools.push(Tool::Reply);
-            tools.push(Tool::Forward);
-            if Some(m.author.id) == me && editable(m) {
+            if can_react {
+                tools.push(Tool::AddReaction);
+            }
+            if mine && editable(m) {
                 tools.push(Tool::Edit);
             }
+            tools.push(Tool::Forward);
+            let deletable = mine || self.can_manage_messages(m.channel_id);
+            tools.push(if deletable { Tool::Quick(Quick::Delete) } else { Tool::More });
+        } else {
+            if live {
+                if can_react {
+                    tools.extend(quick.iter().map(|e| Tool::React(e.as_str())));
+                    tools.push(Tool::AddReaction);
+                }
+                tools.push(Tool::Reply);
+                tools.push(Tool::Forward);
+                if mine && editable(m) {
+                    tools.push(Tool::Edit);
+                }
+            }
+            tools.push(Tool::More);
         }
-        tools.push(Tool::More);
 
         const CELL: f32 = 32.0;
         let width = CELL * tools.len() as f32 + 4.0;
@@ -3295,9 +3341,22 @@ impl RustCord {
                 ui.painter().text(cell.center(), Align2::CENTER_CENTER, g, icon_font(18.0), c);
             };
             let (tip, action) = match tool {
-                Tool::Delete => {
-                    ui.painter().text(cell.center(), Align2::CENTER_CENTER, icon::DELETE, icon_font(18.0), t.danger);
-                    ("Delete", UiAction::Delete(m.channel_id, m.id))
+                Tool::Quick(quick) => {
+                    let (g, tip) = match quick {
+                        Quick::CopyId => (icon::ID, "Copy Message ID"),
+                        Quick::CopyLink => (icon::LINK, "Copy Message Link"),
+                        Quick::MarkUnread => (icon::UNREAD, "Mark Unread"),
+                        Quick::Bookmark(true) => ("\u{E8A4}", "Bookmark Message"),
+                        Quick::Bookmark(false) => ("\u{E8A4}", "Remove Bookmark"),
+                        Quick::Thread => (icon::THREAD, "Create Thread"),
+                        Quick::Delete => (icon::DELETE, "Delete"),
+                    };
+                    if *quick == Quick::Delete {
+                        ui.painter().text(cell.center(), Align2::CENTER_CENTER, g, icon_font(18.0), t.danger);
+                    } else {
+                        glyph(g);
+                    }
+                    (tip, UiAction::Quick(m.channel_id, m.id, *quick))
                 }
                 Tool::React(e) => {
                     let size = if r.hovered() { 22.0 } else { 20.0 };
@@ -4446,7 +4505,7 @@ impl RustCord {
             // cursor back up and make the following messages overlap.
             // (Not while picking messages: it would sit on the circle.)
             if !self.picking && !picked {
-                self.hover_toolbar_ui(ui, m, rect, me, actions);
+                self.hover_toolbar_ui(ui, m, rect, me, hovered, actions);
             }
             // (Not when the author's name / avatar took it for the member menu.)
             if hovered && ui.input(|i| i.pointer.secondary_clicked()) && !actions.iter().any(|a| matches!(a, UiAction::MemberMenu { .. } | UiAction::ThreadMenu(..))) {
@@ -6303,15 +6362,9 @@ impl RustCord {
         let plugin_actions = self.rencord.message_actions(&m);
         let speaking = self.is_speaking_message(cm.msg);
         let quick: Vec<String> = self.quick_reactions(4);
-        // Bookmarks and reminders, as Discord web offers them: not in a
-        // server channel whose history you can't read (unless already saved).
         let saved = self.saved.get(cm.channel, cm.msg).cloned();
         let bookmarked = self.saved.is_bookmarked(cm.msg);
-        let private = self.store.channels.get(&cm.channel).is_some_and(|c| c.guild_id.is_none());
-        const READ_MESSAGE_HISTORY: u64 = 1 << 16;
-        let can_save = live
-            && self.saved.loaded
-            && (saved.is_some() || bookmarked || private || self.store.channels.get(&cm.channel).and_then(|c| self.store.channel_perms(c)).is_none_or(|p| p & READ_MESSAGE_HISTORY != 0));
+        let can_save = live && self.can_save(cm.channel, cm.msg);
         let reminder_due = saved.as_ref().and_then(|s| s.due_at);
         let remind_sub_id = egui::Id::new("msg_remind_sub");
         let (mut remind_open, last_sub): (bool, Rect) = ctx.data(|d| d.get_temp(remind_sub_id)).unwrap_or((false, Rect::NOTHING));
@@ -6679,6 +6732,18 @@ impl RustCord {
                 .filter(|c| matches!(c.kind, channel_kind::GUILD_TEXT | channel_kind::GUILD_ANNOUNCEMENT))
                 .and_then(|c| Some((c.guild_id?, self.store.channel_perms(c))))
                 .is_some_and(|(g, p)| p.unwrap_or_else(|| self.store.guild_perms(g)) & THREAD_PERMS == THREAD_PERMS)
+    }
+
+    /// Bookmarks and reminders, as Discord web offers them: not in a server
+    /// channel whose history you can't read (unless already saved).
+    fn can_save(&self, channel: Id, msg: Id) -> bool {
+        const READ_MESSAGE_HISTORY: u64 = 1 << 16;
+        let ch = self.store.channels.get(&channel);
+        self.saved.loaded
+            && (self.saved.get(channel, msg).is_some()
+                || self.saved.is_bookmarked(msg)
+                || ch.is_some_and(|c| c.guild_id.is_none())
+                || ch.and_then(|c| self.store.channel_perms(c)).is_none_or(|p| p & READ_MESSAGE_HISTORY != 0))
     }
 
     /// The new-thread panel for a thread from `m`. `location` is what
