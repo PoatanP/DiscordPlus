@@ -5770,6 +5770,7 @@ impl eframe::App for RustCord {
             crate::ui::ui_theme::round_into_pills(ctx);
         }
         crate::ui::customize::round_corners(ctx, self.prefs.look.corners);
+        crate::ui::customize::ink_on_light_accent(ctx, &self.theme);
         // Typing indicators and toasts expire on their own; the audio seek bar moves.
         // With nothing on screen that changes by itself (no toast, nobody
         // typing, no call or stream), a slow heartbeat is enough: everything

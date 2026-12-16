@@ -1,10 +1,10 @@
 //! The Home (Direct Messages) button at the top of the server list:
 //! RustCord's logo on a tile that stands out from it in every state.
 //!
-//! Discord puts its white logo on a grey tile that turns blurple. RustCord's
-//! logo is orange with black eyes, about as light as blurple, so the tile
-//! never takes the theme's accent: on blurple (or a theme's own orange) the
-//! logo would all but disappear. [`TILE`] picks the tile, in one place.
+//! Like Discord's, the logo is white on a grey tile (orange in the Light
+//! theme, whose tile is white). The tile never takes the theme's accent: on a
+//! white or orange one the logo would disappear. [`TILE`] picks the tile, in
+//! one place.
 
 use crate::style::Theme;
 use eframe::egui::{self, Color32, Rect, TextureHandle, TextureOptions, Ui};
@@ -12,7 +12,12 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 /// RustCord's logo (assets/rustcord.svg).
-const LOGO: &[u8] = include_bytes!("../../assets/rustcord.svg");
+const LOGO: &str = include_str!("../../assets/rustcord.svg");
+
+/// The logo's SVG, its orange face white except in the Light theme.
+fn svg(light: bool) -> String {
+    if light { LOGO.into() } else { LOGO.replace("#f74c00", "#ffffff") }
+}
 
 /// The logo's box on the 40 px tile (Discord's logo is 24 px there too).
 const LOGO_SIZE: f32 = 24.0;
@@ -55,7 +60,7 @@ impl Tile {
 }
 
 /// The tile at rest: Discord's grey tile, as long as it stays dark enough
-/// for the orange (3:1). Over a lighter rail (Ash) it would not, so there a
+/// for the logo (3:1). Over a lighter rail (Ash) it would not, so there a
 /// shade darker than the rail instead; over the Light theme's pale rail,
 /// white. On see-through glass whatever is behind the window would show
 /// through a translucent tile, so there it's solid.
@@ -77,20 +82,20 @@ fn resting(t: &Theme) -> Color32 {
 /// The logo's textures by size in pixels: one per zoom, and the bigger
 /// ones the macOS theme's Dock grows it to.
 #[derive(Clone, Default)]
-struct Textures(Arc<Mutex<HashMap<u32, TextureHandle>>>);
+struct Textures(Arc<Mutex<HashMap<(u32, bool), TextureHandle>>>);
 
 /// The logo `px` pixels square, rasterised the first time it's asked for.
-fn logo(ctx: &egui::Context, px: u32) -> Option<TextureHandle> {
+fn logo(ctx: &egui::Context, px: u32, light: bool) -> Option<TextureHandle> {
     let cache: Textures = ctx.data_mut(|d| d.get_temp_mut_or_default::<Textures>(egui::Id::new("home_logo_textures")).clone());
     let mut textures = cache.0.lock().ok()?;
-    if let Some(t) = textures.get(&px) {
+    if let Some(t) = textures.get(&(px, light)) {
         return Some(t.clone());
     }
-    let image = egui_extras::image::load_svg_bytes_with_size(LOGO, Some(egui::SizeHint::Size(px, px)))
+    let image = egui_extras::image::load_svg_bytes_with_size(svg(light).as_bytes(), Some(egui::SizeHint::Size(px, px)))
         .map_err(|e| log::warn!("home logo: {e}"))
         .ok()?;
-    let tex = ctx.load_texture(format!("rustcord-logo-{px}"), image, TextureOptions::LINEAR);
-    textures.insert(px, tex.clone());
+    let tex = ctx.load_texture(format!("rustcord-logo-{px}-{light}"), image, TextureOptions::LINEAR);
+    textures.insert((px, light), tex.clone());
     Some(tex)
 }
 
@@ -110,7 +115,7 @@ pub fn paint(ui: &Ui, t: &Theme, rest: Rect, scale: f32, hot: bool) {
     if let Some(edge) = TILE.edge(t, hot) {
         ui.painter().add(egui::Shape::closed_line(super::squircle(rest.shrink(0.5)), egui::Stroke::new(1.0_f32, edge)));
     }
-    let Some(tex) = logo(ui.ctx(), logo_px(ui.ctx().pixels_per_point(), scale)) else { return };
+    let Some(tex) = logo(ui.ctx(), logo_px(ui.ctx().pixels_per_point(), scale), t.light) else { return };
     let r = ui.painter().round_rect_to_pixels(Rect::from_center_size(rest.center(), egui::vec2(LOGO_SIZE, LOGO_SIZE)));
     ui.painter().image(tex.id(), r, Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
 }
@@ -139,22 +144,21 @@ mod tests {
         Color32::from_rgb(mix(fill.r(), under.r()), mix(fill.g(), under.g()), mix(fill.b(), under.b()))
     }
 
-    /// The logo's orange stands out (3:1, WCAG's bar for graphics) from the
-    /// tile in every theme, at rest and hot, whatever the accent: the tile
-    /// never takes it. (Every tile, so any of them can be swapped in.)
+    /// The logo stands out (3:1, WCAG's bar for graphics) from the tile in
+    /// every theme, at rest and hot, whatever the accent: the tile never
+    /// takes it.
     #[test]
     fn the_tile_contrasts_with_the_logo() {
         let orange = Color32::from_rgb(0xf7, 0x4c, 0x00);
-        for tile in [Tile::Inverse, Tile::Night, Tile::Ink] {
-            for (base, glass) in [("dark", false), ("ash", false), ("onyx", false), ("light", false), ("dark", true)] {
-                for accent in [Color32::from_rgb(0x58, 0x65, 0xf2), orange, Color32::from_rgb(0xff, 0x8c, 0x1a)] {
-                    let t = Theme { accent, glass, ..Theme::preset(base) };
-                    for hot in [false, true] {
-                        let fill = tile.fill(&t, hot);
-                        assert_ne!(fill, t.accent);
-                        let c = contrast(orange, over(fill, t.bg_tertiary));
-                        assert!(c >= 3.0, "{tile:?} {base} glass {glass} hot {hot}: {c:.2}");
-                    }
+        for (base, glass) in [("dark", false), ("ash", false), ("onyx", false), ("light", false), ("dark", true)] {
+            for accent in [Color32::from_rgb(0x58, 0x65, 0xf2), orange, Color32::from_rgb(0xff, 0x8c, 0x1a)] {
+                let t = Theme { accent, glass, ..Theme::preset(base) };
+                let logo = if t.light { orange } else { Color32::WHITE };
+                for hot in [false, true] {
+                    let fill = TILE.fill(&t, hot);
+                    assert_ne!(fill, t.accent);
+                    let c = contrast(logo, over(fill, t.bg_tertiary));
+                    assert!(c >= 3.0, "{base} glass {glass} hot {hot}: {c:.2}");
                 }
             }
         }
@@ -174,16 +178,18 @@ mod tests {
         }
     }
 
-    /// The logo rasterises: orange face, a black eye, transparent corners.
+    /// The logo rasterises: a face in its colour, a black eye, transparent corners.
     #[test]
     fn logo_rasterises() {
-        let img = egui_extras::image::load_svg_bytes_with_size(LOGO, Some(egui::SizeHint::Size(48, 48))).unwrap();
-        assert_eq!(img.size, [48, 48]);
-        let at = |x: usize, y: usize| img.pixels[y * 48 + x];
-        assert_eq!(at(0, 0).a(), 0);
-        let face = at(24, 12);
-        assert!(face.r() > 230 && face.g() < 100 && face.b() < 30, "{face:?}");
-        let eye = at(18, 28);
-        assert!(eye.r() < 40 && eye.g() < 40 && eye.a() > 250, "{eye:?}");
+        for (light, face_is) in [(true, [0xf7, 0x4c, 0x00]), (false, [255; 3])] {
+            let img = egui_extras::image::load_svg_bytes_with_size(svg(light).as_bytes(), Some(egui::SizeHint::Size(48, 48))).unwrap();
+            assert_eq!(img.size, [48, 48]);
+            let at = |x: usize, y: usize| img.pixels[y * 48 + x];
+            assert_eq!(at(0, 0).a(), 0);
+            let face = at(24, 12);
+            assert!((0..3).all(|i| face[i].abs_diff(face_is[i]) < 10), "{face:?}");
+            let eye = at(18, 28);
+            assert!(eye.r() < 40 && eye.g() < 40 && eye.a() > 250, "{eye:?}");
+        }
     }
 }

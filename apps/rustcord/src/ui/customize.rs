@@ -132,6 +132,75 @@ fn white_readable_on(accent: Color32) -> bool {
     1.05 / (luminance + 0.05) >= 3.0
 }
 
+/// What's written or drawn in white on a box of a light accent, in near-black
+/// instead: one pass over the finished shapes, like [`round_corners`].
+// ponytail: dark themes only. In the Light theme white text also lies on
+// pictures over white panels, which this can't tell apart; it has the warning.
+pub fn ink_on_light_accent(ctx: &egui::Context, t: &crate::style::Theme) {
+    if t.light || white_readable_on(t.accent) {
+        return;
+    }
+    let layers: Vec<egui::LayerId> = ctx.memory(|m| m.layer_ids().collect());
+    ctx.graphics_mut(|g| {
+        for layer in layers {
+            let list = g.entry(layer);
+            let mut boxes = Vec::new();
+            for i in 0..list.next_idx().0 {
+                list.mutate_shape(egui::layers::ShapeIdx(i), |s| ink_shape(&mut s.shape, s.clip_rect, &mut boxes));
+            }
+        }
+    });
+}
+
+/// `boxes`: the light boxes so far, and the ones drawn over them.
+fn ink_shape(shape: &mut egui::Shape, clip: egui::Rect, boxes: &mut Vec<(egui::Rect, bool)>) {
+    // White, or white fading, as near-black; None for any other colour.
+    let ink = |c: Color32| {
+        let white = c.a() > 0 && c.r() == c.a() && c.g() == c.a() && c.b() == c.a();
+        white.then(|| Color32::from_rgb(0x1a, 0x1a, 0x1e).gamma_multiply(c.a() as f32 / 255.0))
+    };
+    let on_light = |p: egui::Pos2, boxes: &[(egui::Rect, bool)]| boxes.iter().rev().find(|(r, _)| r.contains(p)).is_some_and(|(_, light)| *light);
+    match shape {
+        egui::Shape::Vec(shapes) => shapes.iter_mut().for_each(|s| ink_shape(s, clip, boxes)),
+        egui::Shape::Rect(r) if r.fill.a() > 200 && r.fill_texture_id == egui::TextureId::default() => {
+            let (seen, light) = (r.rect.intersect(clip), !white_readable_on(r.fill));
+            if seen.is_positive() && (light || boxes.iter().any(|(b, _)| b.intersects(seen))) {
+                boxes.push((seen, light));
+            }
+        }
+        egui::Shape::Text(text) if text.override_text_color.is_none() => {
+            let shown = |c: Color32| if c == Color32::PLACEHOLDER { text.fallback_color } else { c };
+            let mut colors = text.galley.job.sections.iter().map(|s| ink(shown(s.format.color)));
+            if let Some(Some(dark)) = colors.next() {
+                if colors.all(|c| c.is_some()) && on_light(text.visual_bounding_rect().center(), boxes) {
+                    text.override_text_color = Some(dark);
+                }
+            }
+        }
+        egui::Shape::Circle(c) => {
+            if let Some(dark) = ink(c.fill).filter(|_| on_light(c.center, boxes)) {
+                c.fill = dark;
+            }
+        }
+        egui::Shape::LineSegment { points, stroke } => {
+            if let egui::epaint::ColorMode::Solid(c) = &mut stroke.color {
+                if let Some(dark) = ink(*c).filter(|_| on_light(points[0] + (points[1] - points[0]) / 2.0, boxes)) {
+                    *c = dark;
+                }
+            }
+        }
+        egui::Shape::Path(path) => {
+            let at = path.points.first().copied().unwrap_or_default();
+            if let egui::epaint::ColorMode::Solid(c) = &mut path.stroke.color {
+                if let Some(dark) = ink(*c).filter(|_| on_light(at, boxes)) {
+                    *c = dark;
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Saves the look in use, over an earlier one of that name.
 fn keep_look(prefs: &mut LocalPrefs, base: &str, name: &str) {
     let saved = SavedLook {
@@ -184,7 +253,7 @@ impl RustCord {
                 (apply, save) = (true, true);
             }
         });
-        if chosen.is_some_and(|[r, g, b]| !white_readable_on(Color32::from_rgb(r, g, b))) {
+        if t.light && chosen.is_some_and(|[r, g, b]| !white_readable_on(Color32::from_rgb(r, g, b))) {
             note(ui, t, "This colour is light, so the white text on buttons will be hard to read.");
         }
 
@@ -363,6 +432,24 @@ mod tests {
     fn light_accents_are_warned_about() {
         assert!(white_readable_on(Color32::from_rgb(0x58, 0x65, 0xf2)));
         assert!(!white_readable_on(Color32::from_rgb(0xff, 0xe0, 0x00)));
+    }
+
+    #[test]
+    fn white_turns_dark_only_on_a_light_box() {
+        let all = egui::Rect::EVERYTHING;
+        let at = |x: f32| egui::Rect::from_min_size(egui::pos2(x, 0.0), egui::vec2(50.0, 20.0));
+        let knob = |x: f32| egui::Shape::circle_filled(egui::pos2(x + 25.0, 10.0), 4.0, Color32::WHITE);
+        let mut boxes = Vec::new();
+        let mut fill = |mut s: egui::Shape| {
+            ink_shape(&mut s, all, &mut boxes);
+            if let egui::Shape::Circle(c) = s { c.fill } else { Color32::PLACEHOLDER }
+        };
+        fill(egui::Shape::rect_filled(at(0.0), 4.0, Color32::WHITE));
+        assert_ne!(fill(knob(0.0)), Color32::WHITE);
+        assert_eq!(fill(knob(100.0)), Color32::WHITE, "beside it");
+        // A dark box over the light one: white again.
+        fill(egui::Shape::rect_filled(at(0.0), 4.0, Color32::BLACK));
+        assert_eq!(fill(knob(0.0)), Color32::WHITE);
     }
 
     #[test]

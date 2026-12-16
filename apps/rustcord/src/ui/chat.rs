@@ -61,6 +61,7 @@ pub enum UiAction {
     React { channel: Id, msg: Id, emoji: ReactionEmoji, burst: bool, location: &'static str },
     Reply { channel: Id, msg: Id },
     StartEdit { channel: Id, msg: Id },
+    Delete(Id, Id),
     Forward { channel: Id, msg: Id },
     OpenPicker { channel: Id, msg: Id, pos: Pos2 },
     OpenProfile { user: Box<User>, guild: Option<Id>, pos: Pos2 },
@@ -1924,6 +1925,11 @@ impl RustCord {
             UiAction::Block(user) => self.api("block-user", reqwest::Method::PUT, format!("/users/@me/relationships/{user}"), Some(serde_json::json!({ "type": 2 }))),
             UiAction::Retry(ch) => self.retry_load(ch),
             UiAction::RetrySend(ch, msg) => self.retry_message(ch, msg),
+            UiAction::Delete(ch, msg) => {
+                if let Some(m) = self.store.message(ch, msg).cloned() {
+                    self.ask_delete(m);
+                }
+            }
             UiAction::DiscardSend(ch, msg) => {
                 if self.store.message(ch, msg).is_some_and(|m| m.meta.failed) {
                     self.delete_message(ch, msg);
@@ -3239,6 +3245,7 @@ impl RustCord {
     /// Discord-style floating action bar on the hovered message.
     fn hover_toolbar_ui(&self, ui: &mut Ui, m: &Message, rect: Rect, me: Option<Id>, actions: &mut Vec<UiAction>) {
         enum Tool<'a> {
+            Delete,
             React(&'a str),
             AddReaction,
             Reply,
@@ -3250,6 +3257,10 @@ impl RustCord {
         let live = !m.meta.deleted && !m.meta.pending && !m.meta.failed;
         let mut tools = Vec::new();
         let quick = self.quick_reactions(3);
+        // With Shift held: delete without asking. First, so that no other button moves.
+        if live && ui.input(|i| i.modifiers.shift) && (Some(m.author.id) == me || self.can_manage_messages(m.channel_id)) {
+            tools.push(Tool::Delete);
+        }
         if live {
             if self.can_add_reactions(m.channel_id) {
                 tools.extend(quick.iter().map(|e| Tool::React(e.as_str())));
@@ -3284,6 +3295,10 @@ impl RustCord {
                 ui.painter().text(cell.center(), Align2::CENTER_CENTER, g, icon_font(18.0), c);
             };
             let (tip, action) = match tool {
+                Tool::Delete => {
+                    ui.painter().text(cell.center(), Align2::CENTER_CENTER, icon::DELETE, icon_font(18.0), t.danger);
+                    ("Delete", UiAction::Delete(m.channel_id, m.id))
+                }
                 Tool::React(e) => {
                     let size = if r.hovered() { 22.0 } else { 20.0 };
                     egui::Image::new(twemoji_url(e)).paint_at(ui, Rect::from_center_size(cell.center(), vec2(size, size)));
