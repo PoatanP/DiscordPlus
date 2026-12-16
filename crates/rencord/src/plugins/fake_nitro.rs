@@ -49,7 +49,7 @@ impl Plugin for FakeNitro {
             description: "Allows you to send fake emojis/stickers and stream in nitro quality. Other people see the fake ones as links; the plugin shows such links as the real thing.",
             authors: &["RustCord"],
             vencord_equivalent: Some("FakeNitro"),
-            default_enabled: false,
+            default_enabled: true,
         }
     }
 
@@ -378,9 +378,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn starts_off_with_vencords_defaults() {
+    fn starts_on_with_vencords_defaults() {
         let p = FakeNitro;
-        assert!(!p.meta().default_enabled, "every ported plugin starts off");
+        assert!(p.meta().default_enabled, "this fork starts it on");
         let s = PluginSettings::new(p.settings(), Default::default());
         assert_eq!(Options::new(&s), Options::default());
     }
