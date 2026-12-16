@@ -81,6 +81,7 @@ use tokio::sync::{oneshot, watch};
 use transport::{Controls, Credentials, Status};
 use zeroize::Zeroizing;
 
+pub use activity::user_level_db;
 pub use audio::call_input_level_db;
 pub use ogg_opus::{OPUS_RATE, OggOpus};
 pub(crate) use presentation::{PlaybackFrame, Presentation};
@@ -293,14 +294,26 @@ impl VoiceHandle {
         self.shared.update(|controls| controls.deafened = deaf);
     }
 
-    /// Per-user playback volume, `0.0..=2.0` (1.0 is unchanged). Non-finite values are ignored.
+    /// Per-user playback volume, `0.0..=8.0` (1.0 is unchanged): "User Volume" times their
+    /// "Sound Boost". Non-finite values are ignored.
     pub fn set_user_volume(&self, user_id: u64, volume: f32) {
         if user_id == 0 || !volume.is_finite() {
             return;
         }
-        let percent = (volume.clamp(0.0, 2.0) * 100.0).round() as u16;
+        let percent = ((volume.max(0.0) * 100.0).round() as u16).min(MAX_USER_PERCENT);
         self.shared
             .update(|controls| set_volume(&mut controls.user_volumes, user_id, percent));
+    }
+
+    /// "Voice Isolation" on what `user_id` sends, for you only: `0.0` leaves them as they
+    /// are, `1.0` takes out all the background noise RNNoise finds.
+    pub fn set_user_isolation(&self, user_id: u64, amount: f32) {
+        if user_id == 0 || !amount.is_finite() {
+            return;
+        }
+        let kept = ((1.0 - amount.clamp(0.0, 1.0)) * 100.0).round() as u16;
+        self.shared
+            .update(|controls| set_volume(&mut controls.user_backgrounds, user_id, kept));
     }
 
     /// Outgoing voice bitrate in bit/s: the voice channel's `bitrate`, which Discord clients
@@ -481,6 +494,9 @@ fn forward(
         Status::RemoteAudio => {}
     }
 }
+
+/// The loudest one person can be played: 200 % volume with a +300 % boost.
+pub(crate) const MAX_USER_PERCENT: u16 = 800;
 
 /// Store a playback percentage; 100% frees the slot. At most 64 users are tracked.
 fn set_volume(volumes: &mut [(u64, u16); 64], user: u64, percent: u16) {
@@ -1444,13 +1460,13 @@ mod tests {
         assert_eq!(volumes.iter().filter(|(id, _)| *id != 0).count(), 64);
         // The handle converts 0.0..=2.0 to percentages, clamping out-of-range values.
         let (handle, receiver) = idle_handle();
-        handle.set_user_volume(9, 3.5);
+        handle.set_user_volume(9, 35.0);
         handle.set_user_volume(10, -1.0);
         handle.set_user_volume(11, 0.256);
         handle.set_user_volume(12, f32::NAN);
         handle.set_self_mute(true);
         let controls = *receiver.borrow();
-        assert!(controls.user_volumes.contains(&(9, 200)));
+        assert!(controls.user_volumes.contains(&(9, MAX_USER_PERCENT)));
         assert!(controls.user_volumes.contains(&(10, 0)));
         assert!(controls.user_volumes.contains(&(11, 26)));
         assert!(!controls.user_volumes.iter().any(|(id, _)| *id == 12));

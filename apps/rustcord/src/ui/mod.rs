@@ -180,11 +180,12 @@ impl RustCord {
                     }
                 }
                 let main = self.screen == Screen::Main;
-                // Help and Inbox, left of the window buttons.
+                // Help, Inbox and Clear All Notifications, left of the window buttons.
                 let mut open_inbox = None;
+                let mut clear_all = false;
                 if main {
                     x -= 8.0;
-                    for (glyph, tip, which) in [(icon::HELP, "Help", 0), (icon::INBOX, "Inbox", 1)] {
+                    for (glyph, tip, which) in [(icon::HELP, "Help", 0), (icon::INBOX, "Inbox", 1), ("", "Clear All Notifications", 2)] {
                         let r = Rect::from_center_size(pos2(x - 14.0, bar.center().y), vec2(28.0, 24.0));
                         x -= 32.0;
                         let b = ui.interact(r, egui::Id::new(("title_tool", which)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -193,12 +194,16 @@ impl RustCord {
                             ui.painter().rect_filled(r, 4.0, t.bg_hover);
                         }
                         let c = if b.hovered() || active { t.header_primary } else { t.interactive_normal };
-                        ui.painter().text(r.center(), Align2::CENTER_CENTER, glyph, icon_font(15.0), c);
+                        if which == 2 {
+                            inbox::paint_double_check(ui.painter(), r.center(), c);
+                        } else {
+                            ui.painter().text(r.center(), Align2::CENTER_CENTER, glyph, icon_font(15.0), c);
+                        }
                         if b.on_hover_text(crate::i18n::tr(tip)).clicked() {
-                            if which == 0 {
-                                ctx.open_url(egui::OpenUrl::new_tab("https://support.discord.com"));
-                            } else {
-                                open_inbox = Some(pos2(r.right(), bar.bottom() + 4.0));
+                            match which {
+                                0 => ctx.open_url(egui::OpenUrl::new_tab("https://support.discord.com")),
+                                1 => open_inbox = Some(pos2(r.right(), bar.bottom() + 4.0)),
+                                _ => clear_all = true,
                             }
                         }
                     }
@@ -257,6 +262,9 @@ impl RustCord {
                 }
                 if let Some(fwd) = nav {
                     self.navigate_history(fwd);
+                }
+                if clear_all {
+                    self.clear_all_clicked(ctx.input(|i| i.modifiers.shift));
                 }
                 if let Some(at) = open_inbox {
                     if self.inbox.take().is_none() {

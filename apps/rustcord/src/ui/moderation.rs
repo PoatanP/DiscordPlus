@@ -165,6 +165,13 @@ enum Op {
     TransferCode { guild: Id, user: User, resend: bool },
 }
 
+/// A menu that scrolls where the window is too low for it: in a call, with
+/// every moderator row, this one is taller than a small window.
+fn tall_menu(ui: &mut Ui, t: &Theme, contents: impl FnOnce(&mut Ui)) {
+    let most = ui.ctx().screen_rect().height() - 24.0;
+    super::ctx_menu_frame(t).show(ui, |ui| ScrollArea::vertical().max_height(most).min_scrolled_height(most).show(ui, contents));
+}
+
 /// A menu row that was clicked (carried out after drawing).
 #[derive(Clone, Copy)]
 enum Pick {
@@ -175,6 +182,7 @@ enum Pick {
     AddNote,
     FriendNickname,
     Volume(f32, bool),
+    Tune(super::voice_menu::Tuned),
     StreamVolume(f32, bool),
     LocalMute,
     SoundboardMute,
@@ -1058,6 +1066,7 @@ impl RustCord {
         let in_my_call = their_voice.is_some() && their_voice == my_call;
         let flags = their_voice.map(|ch| self.store.voice_flags_in(ch, uid)).unwrap_or_default();
         let volume = self.voice_ui.user_volume(uid);
+        let (isolation, boost) = (self.voice_ui.user_isolation(uid), self.voice_ui.user_boost(uid));
         let stream_volume = self.watched_stream_volume(uid);
         let local_mute = self.voice_ui.locally_muted(uid);
         let soundboard_mute = self.voice_ui.soundboard_muted(uid);
@@ -1088,7 +1097,7 @@ impl RustCord {
         let mut move_to_row: Option<Response> = None;
         let mut apps_row: Option<Response> = None;
         let area = egui::Area::new(egui::Id::new("member_menu")).order(Order::Foreground).fixed_pos(pos).constrain(true).show(ctx, |ui| {
-            super::ctx_menu_frame(&t).show(ui, |ui| {
+            tall_menu(ui, &t, |ui| {
                 ui.set_width(MENU_W - 16.0);
                 ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                 rows.item(ui, None, "Profile", false, Pick::Profile);
@@ -1114,6 +1123,12 @@ impl RustCord {
                         if changed || done {
                             rows.pick = Some(Pick::Volume(v, done));
                         }
+                        let top = ui.cursor().top();
+                        if let Some(tuned) = super::voice_menu::tuning_rows(ui, rows.t, uid, isolation, boost, !deaf) {
+                            rows.pick = Some(Pick::Tune(tuned));
+                        }
+                        let tuning = Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=ui.cursor().top());
+                        rows.other_hovered |= ui.rect_contains_pointer(tuning);
                         if let Some(mut v) = stream_volume {
                             let top = ui.cursor().top();
                             let (changed, done) = super::voice_menu::slider_row(ui, rows.t, egui::Id::new(("member_menu_stream_volume", uid.0)), "Stream Volume", &mut v, 200.0);
@@ -1262,7 +1277,7 @@ impl RustCord {
             m.sub = sub_at;
         }
         // Volume, mute and role ticks keep the menu open, like Discord's.
-        let keep = matches!(pick, Some(Pick::Volume(..) | Pick::StreamVolume(..) | Pick::LocalMute | Pick::SoundboardMute | Pick::DisableVideo | Pick::Role(..) | Pick::ServerMute(_) | Pick::ServerDeaf(_) | Pick::SelfDeafen));
+        let keep = matches!(pick, Some(Pick::Volume(..) | Pick::Tune(_) | Pick::StreamVolume(..) | Pick::LocalMute | Pick::SoundboardMute | Pick::DisableVideo | Pick::Role(..) | Pick::ServerMute(_) | Pick::ServerDeaf(_) | Pick::SelfDeafen));
         if outside || escape || (pick.is_some() && !keep) || app_command.is_some() {
             self.moderation.menu = None;
         }
@@ -1317,6 +1332,7 @@ impl RustCord {
             Pick::AddNote => self.open_full_profile(user, Some(g)),
             Pick::FriendNickname => self.open_friend_nickname(uid),
             Pick::Volume(v, done) => self.set_user_volume(uid, v, done),
+            Pick::Tune(tuned) => self.tune_user(uid, tuned),
             Pick::StreamVolume(v, done) => self.set_watch_volume(uid, v / 100.0, done),
             Pick::LocalMute => self.toggle_local_mute(uid),
             Pick::SoundboardMute => self.toggle_soundboard_mute(uid),

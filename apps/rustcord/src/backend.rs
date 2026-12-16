@@ -187,6 +187,8 @@ pub enum Command {
     FetchDetectables(Option<String>),
     /// How loud one person plays (0.0–2.0; 0 for a local mute). Kept for later calls too.
     VoiceUserVolume { user: Id, volume: f32 },
+    /// "Voice Isolation" on someone else's voice (0.0 off to 1.0), in this and later calls.
+    VoiceUserIsolation { user: Id, amount: f32 },
     /// The call's outgoing voice bitrate (bit/s), from its channel.
     VoiceBitrate(u32),
     /// Any REST call (settings screens use this): the answer comes back as
@@ -875,6 +877,7 @@ async fn run(mut rx: UnboundedReceiver<Command>, base: Emitter) {
     };
     // Per-person volumes (and local mutes as 0), applied to every call.
     let mut user_volumes: std::collections::HashMap<u64, f32> = std::collections::HashMap::new();
+    let mut user_isolation: std::collections::HashMap<u64, f32> = std::collections::HashMap::new();
     // The voice channel's bitrate, applied to every call (64 kbit/s until the app says).
     let mut voice_bitrate: Option<u32> = None;
     // Discord hands back a token with each ack; the next ack sends it.
@@ -1278,6 +1281,9 @@ async fn run(mut rx: UnboundedReceiver<Command>, base: Emitter) {
                 for (user, volume) in &user_volumes {
                     handle.set_user_volume(*user, *volume);
                 }
+                for (user, amount) in &user_isolation {
+                    handle.set_user_isolation(*user, *amount);
+                }
                 if let Some(bitrate) = voice_bitrate {
                     handle.set_bitrate(bitrate);
                 }
@@ -1398,6 +1404,16 @@ async fn run(mut rx: UnboundedReceiver<Command>, base: Emitter) {
                 }
                 if let Some(c) = &call {
                     c.set_user_volume(user.0, volume);
+                }
+            }
+            Command::VoiceUserIsolation { user, amount } => {
+                if amount > 0.0 {
+                    user_isolation.insert(user.0, amount);
+                } else {
+                    user_isolation.remove(&user.0);
+                }
+                if let Some(c) = &call {
+                    c.set_user_isolation(user.0, amount);
                 }
             }
             Command::VoiceDisconnect => {

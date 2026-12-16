@@ -178,7 +178,9 @@ fn ink_shape(shape: &mut egui::Shape, clip: egui::Rect, boxes: &mut Vec<(egui::R
             }
         }
         egui::Shape::Circle(c) => {
-            if let Some(dark) = ink(c.fill).filter(|_| on_light(c.center, boxes)) {
+            // (Its top too: a slider's knob is centred on a thin bar, not on a box.)
+            let top = c.center - egui::vec2(0.0, c.radius);
+            if let Some(dark) = ink(c.fill).filter(|_| on_light(c.center, boxes) && on_light(top, boxes)) {
                 c.fill = dark;
             }
         }
@@ -450,6 +452,16 @@ mod tests {
         // A dark box over the light one: white again.
         fill(egui::Shape::rect_filled(at(0.0), 4.0, Color32::BLACK));
         assert_eq!(fill(knob(0.0)), Color32::WHITE);
+        // A knob on a 4 px slider bar stays white; a switch's, inside its pill, doesn't.
+        for (height, dark) in [(4.0, false), (24.0, true)] {
+            let mut boxes = Vec::new();
+            let bar = egui::Rect::from_center_size(egui::pos2(50.0, 50.0), egui::vec2(60.0, height));
+            let mut knob = egui::Shape::circle_filled(bar.center(), 8.0, Color32::WHITE);
+            ink_shape(&mut egui::Shape::rect_filled(bar, 2.0, Color32::WHITE), egui::Rect::EVERYTHING, &mut boxes);
+            ink_shape(&mut knob, egui::Rect::EVERYTHING, &mut boxes);
+            let egui::Shape::Circle(c) = knob else { unreachable!() };
+            assert_eq!(c.fill != Color32::WHITE, dark);
+        }
     }
 
     #[test]

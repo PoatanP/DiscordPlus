@@ -92,6 +92,7 @@ enum Act {
     MessagePreviews(Id),
     StreamSettings,
     UserVolume(Id, f32, bool),
+    Tune(Id, Tuned),
     StreamVolume(Id, f32, bool),
     StreamMute(Id),
     StreamAttenuation,
@@ -321,12 +322,48 @@ pub fn paint_slider_fmt(ui: &mut Ui, t: &Theme, id: egui::Id, track: Rect, value
     (changed, resp.drag_stopped() || resp.clicked())
 }
 
+/// What [`tuning_rows`] changed; the flag is the slider let go, when it's saved.
+#[derive(Clone, Copy)]
+pub enum Tuned {
+    Isolation(f32, bool),
+    Boost(f32, bool),
+}
+
+/// "Voice Isolation" and "Sound Boost" for someone else in the call, for you
+/// only. While they're in the call with you (`live`), a meter under them
+/// shows how loud they play right now, both included.
+pub fn tuning_rows(ui: &mut Ui, t: &Theme, user: Id, isolation: f32, boost: f32, live: bool) -> Option<Tuned> {
+    let mut tuned = None;
+    let mut v = isolation;
+    let (changed, done) = slider_row(ui, t, egui::Id::new(("tune_isolation", user.0)), "Voice Isolation", &mut v, 100.0);
+    if changed || done {
+        tuned = Some(Tuned::Isolation(v, done));
+    }
+    let mut v = boost;
+    let (changed, done) = slider_row_fmt(ui, t, egui::Id::new(("tune_boost", user.0)), "Sound Boost", &mut v, crate::voice_call::BOOST_MAX, |v| format!("+{v:.0}%"));
+    if changed || done {
+        tuned = Some(Tuned::Boost(v, done));
+    }
+    if live {
+        let (row, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
+        paint_level(ui, Rect::from_min_max(pos2(row.left() + 8.0, row.top() + 4.0), pos2(row.right() - 8.0, row.top() + 16.0)), voice::user_level_db(user.0), -100.0);
+        resp.on_hover_text("How loud they are for you right now");
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
+    }
+    tuned
+}
+
 /// "Input Level": Discord's tick meter, green up to the microphone level.
 /// Ticks below the input sensitivity are dimmer: that part is not sent.
 fn level_row(ui: &mut Ui, t: &Theme, level_db: f32, threshold_db: f32) {
     let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 58.0), Sense::hover());
     ui.painter().text(pos2(row.left() + 8.0, row.top() + 17.0), Align2::LEFT_CENTER, crate::i18n::tr("Input Level"), label_font(), t.text_normal);
     let meter = Rect::from_min_max(pos2(row.left() + 8.0, row.top() + 34.0), pos2(row.right() - 8.0, row.top() + 50.0));
+    paint_level(ui, meter, level_db, threshold_db);
+}
+
+/// The ticks themselves, in `meter`.
+fn paint_level(ui: &Ui, meter: Rect, level_db: f32, threshold_db: f32) {
     // -70 dBFS (silence) to 0 (full scale).
     let frac = ((level_db + 70.0) / 70.0).clamp(0.0, 1.0);
     let ticks = ((meter.width() + 2.0) / 4.0).floor() as usize;
@@ -347,6 +384,13 @@ fn level_row(ui: &mut Ui, t: &Theme, level_db: f32, threshold_db: f32) {
 }
 
 impl RustCord {
+    pub fn tune_user(&mut self, user: Id, tuned: Tuned) {
+        match tuned {
+            Tuned::Isolation(v, done) => self.set_user_isolation(user, v, done),
+            Tuned::Boost(v, done) => self.set_user_boost(user, v, done),
+        }
+    }
+
     /// Open `kind` (or close it if it's the one open): the chevrons call this.
     pub fn toggle_voice_menu(&mut self, kind: VoiceMenuKind, anchor: Rect) {
         // Someone in a server's voice channel: the member menu, which has the
@@ -459,6 +503,7 @@ impl RustCord {
             VoiceMenuKind::User(uid, channel) if in_call && call_channel == Some(channel) && self.store.voice.get(&channel).is_some_and(|users| users.contains(&uid)) && self.call_has_camera(channel) => Some(self.camera.focused == Some(uid)),
             _ => None,
         };
+        let (isolation, boost) = user_ctx.map_or((0.0, 0.0), |(uid, ..)| (self.voice_ui.user_isolation(uid), self.voice_ui.user_boost(uid)));
         let move_rows: Vec<(Id, String)> = match kind {
             VoiceMenuKind::User(_, channel) => crate::ui::moderation::move_targets(&self.store, channel).into_iter().map(|c| (c, self.store.channel_name(c))).collect(),
             _ => Vec::new(),
@@ -742,6 +787,9 @@ impl RustCord {
                                 if changed || done {
                                     acts.push(Act::UserVolume(uid, v, done));
                                 }
+                                if let Some(tuned) = tuning_rows(ui, &t, uid, isolation, boost, with_you && !deaf) {
+                                    acts.push(Act::Tune(uid, tuned));
+                                }
                                 if let Some(mut v) = stream_volume {
                                     let (changed, done) = slider_row(ui, &t, egui::Id::new(("vm_stream_vol", uid.0)), "Stream Volume", &mut v, 200.0);
                                     if changed || done {
@@ -1020,6 +1068,7 @@ impl RustCord {
                     close = true;
                 }
                 Act::UserVolume(uid, v, done) => self.set_user_volume(uid, v, done),
+                Act::Tune(uid, tuned) => self.tune_user(uid, tuned),
                 Act::StreamVolume(uid, v, done) => self.set_watch_volume(uid, v / 100.0, done),
                 Act::StreamView(uid, zoom, cover) => self.set_watch_view(uid, zoom, cover),
                 Act::StreamFullscreen(uid) => {

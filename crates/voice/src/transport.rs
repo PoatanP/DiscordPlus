@@ -78,8 +78,11 @@ pub(crate) const DISCONNECTED_BY_DISCORD: &str = "Discord disconnected this devi
 pub(crate) struct Controls {
     pub muted: bool,
     pub deafened: bool,
-    /// Playback percentages (0..=200) per user; zero user IDs are unused slots.
+    /// Playback percentages (0..=`MAX_USER_PERCENT`) per user; zero user IDs are unused slots.
     pub user_volumes: [(u64, u16); 64],
+    /// How much of each user's background noise is kept (percent), the same way: below 100,
+    /// "Voice Isolation" runs on their audio.
+    pub user_backgrounds: [(u64, u16); 64],
     /// Outgoing Opus bitrate (bit/s): the voice channel's.
     pub bitrate: i32,
 }
@@ -89,6 +92,7 @@ impl Default for Controls {
             muted: false,
             deafened: false,
             user_volumes: [(0, 100); 64],
+            user_backgrounds: [(0, 100); 64],
             bitrate: OPUS_BITRATE,
         }
     }
@@ -1213,7 +1217,7 @@ pub(crate) async fn run(
                     if stalled {
                         mixer.clear();
                     }
-                    let (frame, remote_audio) = mixer.pop_with_volumes(&control.user_volumes);
+                    let (frame, remote_audio) = mixer.pop_with_volumes(&control.user_volumes, &control.user_backgrounds);
                     // Watched Go Live audio joins the participants' voices, lower while
                     // one of them is heard talking ("Stream Attenuation").
                     let talking = mixer.heard_speaking(&control.user_volumes);

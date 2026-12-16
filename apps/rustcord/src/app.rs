@@ -475,6 +475,8 @@ pub struct RustCord {
     /// Recent mentions popout (title bar inbox): anchor + result.
     pub inbox: Option<crate::ui::inbox::Inbox>,
     pub inbox_opened_frame: u64,
+    /// The title bar's "Clear all notifications?" is open.
+    pub confirm_clear_all: bool,
     /// Bookmarks and reminders (see saved.rs).
     pub saved: crate::saved::Saved,
     /// Discord refused a save over its limit: the dialog (true: reminders).
@@ -990,6 +992,7 @@ impl RustCord {
             nav_forward: Vec::new(),
             nav_current: None,
             inbox: None,
+            confirm_clear_all: false,
             inbox_opened_frame: 0,
             saved: Default::default(),
             saved_limit: None,
@@ -5710,7 +5713,10 @@ impl eframe::App for RustCord {
         self.title_bar(ctx);
         match self.screen {
             Screen::Login => self.login_ui(ctx),
-            Screen::Main => self.main_ui(ctx),
+            Screen::Main => {
+                self.main_ui(ctx);
+                self.clear_all_confirm_ui(ctx);
+            }
         }
         self.check_window_frame(ctx);
         self.sync_backdrop();

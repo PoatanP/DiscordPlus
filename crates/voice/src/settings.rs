@@ -326,7 +326,7 @@ impl Processing {
 
 /// RNNoise's speech probability from which a frame counts as speech for automatic
 /// sensitivity: the activation threshold Discord's own (Krisp) voice detection uses.
-const SPEECH_PROBABILITY: f32 = 0.5;
+pub(crate) const SPEECH_PROBABILITY: f32 = 0.5;
 
 /// One microphone or speaker device.
 #[derive(Clone, Debug, PartialEq, Eq)]

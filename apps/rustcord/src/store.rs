@@ -1937,6 +1937,12 @@ impl Store {
         self.guilds.keys().copied().filter(|&g| self.guild_has_unread(g) || self.guild_mentions(g) > 0).collect()
     }
 
+    /// What "Clear All Notifications" marks as read: every channel, thread and
+    /// DM with something unread or a mention, in muted servers too.
+    pub fn channels_to_clear(&self) -> Vec<Id> {
+        self.channels.values().filter(|c| (self.is_unread(c.id) || self.mentions(c.id) > 0) && !self.is_hidden(c)).map(|c| c.id).collect()
+    }
+
     /// The server's red number, counted as Discord counts it
     /// ([`Self::countable_mentions`]).
     pub fn guild_mentions(&self, gid: Id) -> u32 {
@@ -3958,8 +3964,9 @@ mod tests {
         assert!(store.guild_has_unread(Id(500)));
         // Read All takes it too: Vencord's marks muted servers as well.
         assert_eq!(store.guilds_to_read(), vec![Id(500)]);
+        assert_eq!(store.channels_to_clear(), vec![Id(10)]);
         store.mark_read(Id(10));
-        assert!(store.guilds_to_read().is_empty());
+        assert!(store.guilds_to_read().is_empty() && store.channels_to_clear().is_empty());
     }
 
     /// A burst of reactions sent as one event counts each person once.
@@ -4069,6 +4076,9 @@ mod tests {
         }));
         assert_eq!(store.guild_mentions(Id(500)), 4, "general 1, voice 1, the muted channel's 2");
         assert_eq!(store.badge_mentions(), 6, "the server's 4 and the DM's 2");
+        let mut clear = store.channels_to_clear();
+        clear.sort();
+        assert_eq!(clear, [10, 12, 13, 14, 15, 20].map(Id), "the DM too, not the channel you can't see");
     }
 
     #[test]

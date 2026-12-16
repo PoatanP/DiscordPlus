@@ -32,6 +32,8 @@ const VOICE_RED: Color32 = Color32::from_rgb(0xf2, 0x3f, 0x43);
 pub const SIGNAL: &str = "\u{EC3B}";
 pub const HANG_UP: &str = "\u{E778}";
 pub const WAVEFORM: &str = "\u{F61F}";
+/// The most "Sound Boost" adds (percent): with "User Volume" at 200 %, eight times as loud.
+pub const BOOST_MAX: f32 = 300.0;
 /// Where the Noise Suppression popout keeps whether it's open.
 const NOISE_POPOUT: &str = "noise_suppression_popout";
 /// Discord's Noise Suppression popout text, without its Krisp.
@@ -249,6 +251,10 @@ pub struct VoicePrefs {
     pub sounds: bool,
     /// "User Volume" per person (0–200 %), like Discord's right-click slider.
     pub user_volumes: std::collections::HashMap<u64, f32>,
+    /// "Sound Boost" per person (0–300 %), on top of their volume.
+    pub user_boosts: std::collections::HashMap<u64, f32>,
+    /// "Voice Isolation" per person (0–100 %): how much of their background noise goes.
+    pub user_isolation: std::collections::HashMap<u64, f32>,
     /// "Stream Volume" per streamer (0–200 %), kept for their next stream like Discord's.
     pub stream_volumes: std::collections::HashMap<u64, f32>,
     /// Streamers whose stream plays silent for you (a stream's "Mute"), kept like the volume.
@@ -340,6 +346,8 @@ impl Default for VoicePrefs {
             automatic_sensitivity: None,
             sounds: true,
             user_volumes: Default::default(),
+            user_boosts: Default::default(),
+            user_isolation: Default::default(),
             stream_volumes: Default::default(),
             stream_mutes: Default::default(),
             stream_attenuation: true,
@@ -387,6 +395,8 @@ impl VoicePrefs {
     pub fn reset(&mut self) {
         let old = std::mem::take(self);
         self.user_volumes = old.user_volumes;
+        self.user_boosts = old.user_boosts;
+        self.user_isolation = old.user_isolation;
         self.stream_volumes = old.stream_volumes;
         self.stream_mutes = old.stream_mutes;
         self.local_mutes = old.local_mutes;
@@ -698,6 +708,16 @@ impl VoiceUi {
         self.prefs.user_volumes.get(&user.0).copied().unwrap_or(100.0)
     }
 
+    /// Someone's "Sound Boost" (percent added, 0 unless changed).
+    pub fn user_boost(&self, user: Id) -> f32 {
+        self.prefs.user_boosts.get(&user.0).copied().unwrap_or(0.0)
+    }
+
+    /// Someone's "Voice Isolation" (percent, 0 unless changed).
+    pub fn user_isolation(&self, user: Id) -> f32 {
+        self.prefs.user_isolation.get(&user.0).copied().unwrap_or(0.0)
+    }
+
     pub fn locally_muted(&self, user: Id) -> bool {
         self.prefs.local_mutes.contains(&user.0)
     }
@@ -710,12 +730,12 @@ impl VoiceUi {
         self.prefs.disabled_videos.contains(&user.0)
     }
 
-    /// What the call plays them at (0.0–2.0): their volume, or 0 while muted for you.
+    /// What the call plays them at (0.0–8.0): their volume, boosted, or 0 while muted for you.
     pub fn playback_gain(&self, user: Id) -> f32 {
         if self.locally_muted(user) {
             0.0
         } else {
-            self.user_volume(user) / 100.0
+            self.user_volume(user) / 100.0 * (1.0 + self.user_boost(user) / 100.0)
         }
     }
 }
@@ -1034,6 +1054,32 @@ impl RustCord {
         }
     }
 
+    /// Set someone's "Sound Boost" (percent added); applied to the call at once, saved on `save`.
+    pub fn set_user_boost(&mut self, user: Id, percent: f32, save: bool) {
+        if percent < 0.5 {
+            self.voice_ui.prefs.user_boosts.remove(&user.0);
+        } else {
+            self.voice_ui.prefs.user_boosts.insert(user.0, percent.min(BOOST_MAX));
+        }
+        self.backend.send(Command::VoiceUserVolume { user, volume: self.voice_ui.playback_gain(user) });
+        if save {
+            self.voice_ui.changed();
+        }
+    }
+
+    /// Set someone's "Voice Isolation" (percent); applied to the call at once, saved on `save`.
+    pub fn set_user_isolation(&mut self, user: Id, percent: f32, save: bool) {
+        if percent < 0.5 {
+            self.voice_ui.prefs.user_isolation.remove(&user.0);
+        } else {
+            self.voice_ui.prefs.user_isolation.insert(user.0, percent.min(100.0));
+        }
+        self.backend.send(Command::VoiceUserIsolation { user, amount: self.voice_ui.user_isolation(user) / 100.0 });
+        if save {
+            self.voice_ui.changed();
+        }
+    }
+
     /// Discord's local "Mute": you stop hearing them; nobody else is affected.
     pub fn toggle_local_mute(&mut self, user: Id) {
         if !self.voice_ui.prefs.local_mutes.remove(&user.0) {
@@ -1132,8 +1178,12 @@ impl RustCord {
         if let Some(guild) = guild {
             self.backend.send(Command::SubscribeGuild(guild));
         }
-        // Saved per-person volumes and local mutes ride along with every call.
-        let people: HashSet<u64> = self.voice_ui.prefs.user_volumes.keys().chain(self.voice_ui.prefs.local_mutes.iter()).copied().collect();
+        // Saved per-person volumes, boosts, isolation and local mutes ride along with every call.
+        let prefs = &self.voice_ui.prefs;
+        let people: HashSet<u64> = prefs.user_volumes.keys().chain(prefs.user_boosts.keys()).chain(prefs.local_mutes.iter()).copied().collect();
+        for (user, percent) in &prefs.user_isolation {
+            self.backend.send(Command::VoiceUserIsolation { user: Id(*user), amount: percent / 100.0 });
+        }
         for user in people {
             self.backend.send(Command::VoiceUserVolume { user: Id(user), volume: self.voice_ui.playback_gain(Id(user)) });
         }
@@ -1967,6 +2017,8 @@ mod tests {
         prefs.local_soundboard_mutes.insert(2);
         prefs.disabled_videos.insert(3);
         prefs.stream_mutes.insert(4);
+        prefs.user_boosts.insert(6, 150.0);
+        prefs.user_isolation.insert(7, 80.0);
         prefs.message_previews_off.insert(5);
         prefs.stream_attenuation_strength = 80.0;
         let saved = serde_json::to_string(&prefs).unwrap();
@@ -1980,6 +2032,7 @@ mod tests {
         assert_eq!(prefs.input_volume, 100.0);
         assert_eq!(prefs.stream_attenuation_strength, 50.0);
         assert!(prefs.local_soundboard_mutes.contains(&2) && prefs.disabled_videos.contains(&3));
+        assert!(prefs.user_boosts[&6] == 150.0 && prefs.user_isolation[&7] == 80.0);
         assert!(prefs.stream_mutes.contains(&4) && prefs.message_previews_off.contains(&5));
     }
 

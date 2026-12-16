@@ -286,7 +286,7 @@ fn card_button(ui: &mut Ui, t: &Theme, glyph: &str, tip: &str) -> egui::Response
 }
 
 /// Discord's double check mark (Mark All as Read, Mark Server As Read).
-fn paint_double_check(p: &egui::Painter, c: Pos2, color: Color32) {
+pub(super) fn paint_double_check(p: &egui::Painter, c: Pos2, color: Color32) {
     p.text(c + vec2(-3.0, 0.0), Align2::CENTER_CENTER, icon::CHECK, icon_font(13.0), color);
     p.text(c + vec2(3.0, 0.0), Align2::CENTER_CENTER, icon::CHECK, icon_font(13.0), color);
 }
@@ -1036,6 +1036,42 @@ impl RustCord {
             }
         }
         true
+    }
+
+    /// The title bar's button: everything read, in every server and DM. Asks
+    /// first (it can't be undone); Shift skips that, as in the Inbox.
+    pub(super) fn clear_all_clicked(&mut self, shift: bool) {
+        if self.store.channels_to_clear().is_empty() {
+            self.toast(crate::i18n::tr("You're all caught up!"), false);
+        } else if shift {
+            self.clear_all_notifications();
+        } else {
+            self.confirm_clear_all = true;
+        }
+    }
+
+    pub fn clear_all_confirm_ui(&mut self, ctx: &egui::Context) {
+        if !self.confirm_clear_all {
+            return;
+        }
+        let t = self.theme.clone();
+        let answer = Alert::new("clear_all", "Clear all notifications?", Button::primary("Clear All"))
+            .subtitle("This marks every server and direct message as read, muted servers too. It can't be undone.")
+            .order(Order::Tooltip)
+            .enter_confirms()
+            .show(ctx, &t, |_| {});
+        if answer.confirm {
+            self.clear_all_notifications();
+        }
+        self.confirm_clear_all = !(answer.confirm || answer.cancel);
+    }
+
+    fn clear_all_notifications(&mut self) {
+        let ids = self.store.channels_to_clear();
+        self.mark_channels_read(ids);
+        // The Inbox's list is now out of date: closed, it's made again when opened.
+        self.inbox = None;
+        self.toast("All notifications cleared.", false);
     }
 
     /// Every card read, in one bulk ack like Discord's.

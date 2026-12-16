@@ -3,6 +3,8 @@
 // Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; RustCord's
 // modifications are under the same terms. See crates/voice/NOTICE.md.
 //! Display-only activity; never gates or changes transmitted audio.
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+
 // (A -45 dBFS level threshold detects sound, not speech: steady noise above it shows as talking.)
 pub(crate) fn hold(energy: f32, previous: u8) -> u8 {
     if energy.is_finite() && energy > 960.0 * 0.000_031_623 {
@@ -20,6 +22,26 @@ pub(crate) fn level_db(frame: &[f32; 960]) -> f32 {
         .map(|s| s.clamp(-1.0, 1.0).powi(2))
         .sum();
     (10.0 * (energy / 960.0).max(1e-10).log10()).clamp(-100.0, 0.0)
+}
+
+/// The person whose level the app is showing, and that level (f32 bits).
+static METERED: AtomicU64 = AtomicU64::new(0);
+static METER: AtomicU32 = AtomicU32::new(0);
+
+/// How loud `user` plays for you right now in the call (dBFS, -100 silent), after their
+/// Voice Isolation and volume. One person at a time: the first ask starts the meter.
+pub fn user_level_db(user: u64) -> f32 {
+    if METERED.swap(user, Ordering::Relaxed) != user {
+        METER.store((-100.0f32).to_bits(), Ordering::Relaxed);
+    }
+    f32::from_bits(METER.load(Ordering::Relaxed))
+}
+
+/// What `user` just played, for [`user_level_db`] if it is them being shown.
+pub(crate) fn meter(user: u64, frame: &[f32; 960]) {
+    if METERED.load(Ordering::Relaxed) == user {
+        METER.store(level_db(frame).to_bits(), Ordering::Relaxed);
+    }
 }
 
 /// Manual sensitivity with 3 dB hysteresis, 200 ms release and a 5 ms click-free ramp.
