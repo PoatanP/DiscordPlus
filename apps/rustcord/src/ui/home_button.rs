@@ -1,9 +1,9 @@
 //! The Home (Direct Messages) button at the top of the server list:
 //! Discord's logo on a tile that stands out from it in every state.
 //!
-//! The logo is white on a grey tile that turns blurple. The tile never takes
-//! the theme's accent: on a white one the logo would disappear. [`TILE`] picks
-//! the tile, in one place.
+//! The logo is black with a white outline, on a grey tile that turns blurple.
+//! The tile never takes the theme's accent: on a white one the outline would
+//! disappear. [`TILE`] picks the tile, in one place.
 
 use crate::style::Theme;
 use eframe::egui::{self, Color32, Rect, TextureHandle, TextureOptions, Ui};
@@ -138,7 +138,7 @@ mod tests {
         Color32::from_rgb(mix(fill.r(), under.r()), mix(fill.g(), under.g()), mix(fill.b(), under.b()))
     }
 
-    /// The logo stands out (3:1, WCAG's bar for graphics) from the tile in
+    /// The logo's outline stands out (3:1, WCAG's bar for graphics) from the tile in
     /// every theme, at rest and hot, whatever the accent: the tile never
     /// takes it.
     #[test]
@@ -170,14 +170,16 @@ mod tests {
         }
     }
 
-    /// The logo rasterises: white, its eyes and corners see-through.
+    /// The logo rasterises: black, white eyes and outline, see-through corners.
     #[test]
     fn logo_rasterises() {
-        let img = egui_extras::image::load_svg_bytes_with_size(LOGO, Some(egui::SizeHint::Size(48, 48))).unwrap();
-        assert_eq!(img.size, [48, 48]);
-        let at = |x: usize, y: usize| img.pixels[y * 48 + x];
-        assert_eq!(at(0, 0).a(), 0);
-        assert_eq!(at(24, 12), Color32::WHITE);
-        assert_eq!(at(16, 25).a(), 0);
+        let img = egui_extras::image::load_svg_bytes_with_size(LOGO, Some(egui::SizeHint::Size(264, 264))).unwrap();
+        assert_eq!(img.size, [264, 264]);
+        // (10 px to the SVG's unit, which starts at -1.2.)
+        let at = |x: f32, y: f32| img.pixels[((y + 1.2) * 10.0) as usize * 264 + ((x + 1.2) * 10.0) as usize];
+        assert_eq!(at(-1.0, -1.0).a(), 0);
+        assert_eq!(at(12.0, 8.0), Color32::BLACK);
+        assert_eq!(at(8.0, 13.0), Color32::WHITE, "an eye");
+        assert_eq!(at(-0.6, 16.0), Color32::WHITE, "the outline");
     }
 }
