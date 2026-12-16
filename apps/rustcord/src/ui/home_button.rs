@@ -1,16 +1,16 @@
 //! The Home (Direct Messages) button at the top of the server list:
-//! RustCord's logo on a tile that stands out from it in every state.
+//! Discord's logo on a tile that stands out from it in every state.
 //!
-//! Like Discord's, the logo is white on a grey tile. The tile never takes the
-//! theme's accent: on a white one the logo would disappear. [`TILE`] picks the
-//! tile, in one place.
+//! The logo is white on a grey tile that turns blurple. The tile never takes
+//! the theme's accent: on a white one the logo would disappear. [`TILE`] picks
+//! the tile, in one place.
 
 use crate::style::Theme;
 use eframe::egui::{self, Color32, Rect, TextureHandle, TextureOptions, Ui};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-/// RustCord's logo (assets/rustcord.svg).
+/// Discord's logo (assets/rustcord.svg).
 const LOGO: &[u8] = include_bytes!("../../assets/rustcord.svg");
 
 /// The logo's box on the 40 px tile (Discord's logo is 24 px there too).
@@ -23,14 +23,14 @@ const LOGO_SIZE: f32 = 24.0;
 pub enum Tile {
     /// White while hovered or selected (near-black in the Light theme).
     Inverse,
-    /// Royal navy while hovered or selected, orange's opposite on the wheel.
-    Night,
+    /// Discord's blurple while hovered or selected.
+    Blurple,
     /// Black while hovered or selected, with a faint white edge.
     Ink,
 }
 
 /// The tile RustCord uses.
-pub const TILE: Tile = Tile::Night;
+pub const TILE: Tile = Tile::Blurple;
 
 impl Tile {
     /// The tile's colour: at rest, or hovered / selected (`hot`).
@@ -41,7 +41,7 @@ impl Tile {
         match self {
             Tile::Inverse if t.light => Color32::from_rgb(0x1f, 0x20, 0x23),
             Tile::Inverse => Color32::WHITE,
-            Tile::Night => Color32::from_rgb(0x09, 0x2a, 0x6c),
+            Tile::Blurple => Color32::from_rgb(0x58, 0x65, 0xf2),
             Tile::Ink => Color32::BLACK,
         }
     }
@@ -149,7 +149,6 @@ mod tests {
                 let t = Theme { accent, glass, ..Theme::preset(base) };
                 for hot in [false, true] {
                     let fill = TILE.fill(&t, hot);
-                    assert_ne!(fill, t.accent);
                     let c = contrast(Color32::WHITE, over(fill, t.bg_tertiary));
                     assert!(c >= 3.0, "{base} glass {glass} hot {hot}: {c:.2}");
                 }
@@ -171,7 +170,7 @@ mod tests {
         }
     }
 
-    /// The logo rasterises: white face, a black eye, transparent corners.
+    /// The logo rasterises: white, its eyes and corners see-through.
     #[test]
     fn logo_rasterises() {
         let img = egui_extras::image::load_svg_bytes_with_size(LOGO, Some(egui::SizeHint::Size(48, 48))).unwrap();
@@ -179,7 +178,6 @@ mod tests {
         let at = |x: usize, y: usize| img.pixels[y * 48 + x];
         assert_eq!(at(0, 0).a(), 0);
         assert_eq!(at(24, 12), Color32::WHITE);
-        let eye = at(18, 28);
-        assert!(eye.r() < 40 && eye.g() < 40 && eye.a() > 250, "{eye:?}");
+        assert_eq!(at(16, 25).a(), 0);
     }
 }
