@@ -11,7 +11,6 @@ use crate::style::{bold_font, icon_font, medium, Theme};
 use discord::model::{Guild, Id};
 use eframe::egui::{
     self,
-    text::{LayoutJob, TextFormat},
     pos2, vec2, Align2, Color32, Frame, Key, Label, Order, Rect, RichText, Sense, Stroke, Ui,
 };
 
@@ -53,38 +52,17 @@ enum Source {
     App(String),
 }
 
-/// What the popout's button does (Discord's GET_PREMIUM / JOIN_GUILD).
-#[derive(Clone, Copy, PartialEq)]
-enum Cta {
-    None,
-    GetNitro,
-    Join,
-}
-
-/// Discord's getEmojiPopoutData for a server's emoji (role-subscription
-/// emoji aside): the line under the name and the button.
-fn describe(premium: bool, joined: bool, here: bool, discoverable: bool) -> (&'static str, Cta) {
+/// The line under a server's emoji, and whether "Join Server" is offered
+/// (role-subscription emoji aside).
+fn describe(joined: bool, here: bool, discoverable: bool) -> (&'static str, bool) {
     use crate::i18n::tr;
-    let text = match (premium, joined, here, discoverable) {
-        (true, true, true, _) => tr("This emoji is from this server. You can use it everywhere."),
-        (true, true, false, _) => tr("This emoji is from one of your servers. Type its name in the chat bar to use it."),
-        (true, false, _, true) => tr("Want to use this emoji everywhere? Join the server."),
-        (true, false, _, false) => tr("This emoji is from a server that is either invite-only or unavailable."),
-        (false, true, true, _) => tr("This emoji is from this server. Get Nitro to use it everywhere."),
-        (false, true, false, _) => tr("This emoji is from one of your servers. Get Nitro to use it everywhere."),
-        (false, false, _, true) => tr("Want to use this emoji everywhere? Get Nitro and join the server."),
-        // (Shown with its "Learn more" link: see `learn_more_line`.)
-        (false, false, _, false) => "",
+    let text = match (joined, here, discoverable) {
+        (true, true, _) => tr("This emoji is from this server."),
+        (true, false, _) => tr("This emoji is from one of your servers."),
+        (false, _, true) => tr("This emoji is from a public server."),
+        (false, _, false) => tr("This emoji is from a server that is either invite-only or unavailable."),
     };
-    let public_elsewhere = !joined && discoverable;
-    let cta = if premium && public_elsewhere {
-        Cta::Join
-    } else if !premium && (joined || public_elsewhere) {
-        Cta::GetNitro
-    } else {
-        Cta::None
-    };
-    (text, cta)
+    (text, !joined && discoverable)
 }
 
 fn has_feature(g: &Guild, name: &str) -> bool {
@@ -177,11 +155,9 @@ impl RustCord {
             p.anchor = anchor;
         }
         let t = self.theme.clone();
-        // Discord's isPremium: any Nitro, Basic included.
-        let premium = self.store.me.as_ref().and_then(|u| u.premium_type).unwrap_or(0) > 0;
         let here = self.current_guild;
 
-        let (mut cta_clicked, mut learn_more, mut go, mut preview, mut toggle_more) = (None, false, None, None, false);
+        let (mut join, mut go, mut preview, mut toggle_more) = (false, None, None, false);
         let area = egui::Area::new(egui::Id::new("emoji_popout"))
             .order(Order::Foreground)
             .pivot(Align2::LEFT_CENTER)
@@ -225,24 +201,18 @@ impl RustCord {
                             };
                             let discoverable = guild.is_some_and(|g| has_feature(g, "DISCOVERABLE"));
                             let from_here = here.is_some() && (here == guild.map(|g| g.id) || here == joined);
-                            let (text, cta) = describe(premium, joined.is_some(), from_here, discoverable);
+                            let (text, can_join) = describe(joined.is_some(), from_here, discoverable);
                             Frame::none().inner_margin(PAD).show(ui, |ui| {
                                 ui.set_width(INNER);
                                 match &source {
                                     Source::App(app) => {
                                         top_row(ui, &t, &url, &label, &crate::i18n::trf("This emoji is from the {appName} app", &[("appName", app)]));
                                     }
-                                    _ if text.is_empty() => {
-                                        learn_more = top_row_with_link(ui, &t, &url, &label);
-                                    }
                                     _ => top_row(ui, &t, &url, &label, text),
                                 }
-                                if cta != Cta::None && !matches!(source, Source::App(_)) {
+                                if can_join && !matches!(source, Source::App(_)) {
                                     ui.add_space(16.0);
-                                    let r = cta_button(ui, &t, cta);
-                                    if r {
-                                        cta_clicked = Some(cta);
-                                    }
+                                    join = join_button(ui, &t);
                                 }
                             });
                             // The server, on the darker strip.
@@ -301,18 +271,7 @@ impl RustCord {
                                                     ui.label(small(&crate::i18n::trf("{membersOnline} Online", &[("membersOnline", &super::popups::group_digits(n))])));
                                                     let (d, _) = ui.allocate_exact_size(vec2(20.0, 12.0), Sense::hover());
                                                     ui.painter().circle_filled(d.center(), 2.0, crate::style::rgba(151, 151, 159, 20));
-                                                    // Join Server as a link, unless the button above already joins.
-                                                    if cta != Cta::Join && joined.is_none() {
-                                                        let l = ui.add(Label::new(RichText::new(crate::i18n::tr("Join Server")).size(12.0).color(t.text_link)).sense(Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand);
-                                                        if l.hovered() {
-                                                            ui.painter().hline(l.rect.x_range(), l.rect.bottom() - 1.0, Stroke::new(1.0_f32, t.text_link));
-                                                        }
-                                                        if l.clicked() {
-                                                            open(&mut go, &mut preview);
-                                                        }
-                                                    } else {
-                                                        ui.label(small(crate::i18n::tr("Discoverable Server")));
-                                                    }
+                                                    ui.label(small(crate::i18n::tr("Discoverable Server")));
                                                 }
                                                 None => {
                                                     ui.label(small(crate::i18n::tr("Invite-only server")));
@@ -360,25 +319,15 @@ impl RustCord {
                 p.show_more = !p.show_more;
             }
         }
-        if let Some(cta) = cta_clicked {
+        if join {
             close = true;
-            match cta {
-                Cta::GetNitro => self.open_store_page(crate::features::StorePage::Nitro),
-                Cta::Join => {
-                    if let Some(Source::Guild { guild, .. }) = self.emoji_popout.as_ref().and_then(|p| match &p.emoji {
-                        Clicked::Custom { id, .. } => Some(self.emoji_source(*id, p.joined)),
-                        Clicked::Unicode(_) => None,
-                    }) {
-                        self.join_server(guild.id, None);
-                        self.invites.open_when_joined = Some((guild.id, None));
-                    }
-                }
-                Cta::None => {}
+            if let Some(Source::Guild { guild, .. }) = self.emoji_popout.as_ref().and_then(|p| match &p.emoji {
+                Clicked::Custom { id, .. } => Some(self.emoji_source(*id, p.joined)),
+                Clicked::Unicode(_) => None,
+            }) {
+                self.join_server(guild.id, None);
+                self.invites.open_when_joined = Some((guild.id, None));
             }
-        }
-        if learn_more {
-            close = true;
-            self.open_store_page(crate::features::StorePage::Nitro);
         }
         if let Some(g) = go {
             close = true;
@@ -414,76 +363,24 @@ fn emoji_48(ui: &mut Ui, url: &str) {
     egui::Image::new(url).paint_at(ui, Rect::from_min_size(pos2(r.left(), r.top() + 4.0), vec2(48.0, 48.0)));
 }
 
-/// The top row for an emoji from a server that's private or gone: "…
-/// Learn more about using custom emoji." True when "Learn more" is clicked
-/// (Discord opens Nitro).
-fn top_row_with_link(ui: &mut Ui, t: &Theme, url: &str, name: &str) -> bool {
-    const LINK: &str = "\u{1}";
-    let mut clicked = false;
-    ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = 10.0;
-        emoji_48(ui, url);
-        ui.vertical(|ui| {
-            let width = INNER - 58.0;
-            ui.set_width(width);
-            ui.spacing_mut().item_spacing.y = 0.0;
-            ui.add(Label::new(RichText::new(name).font(bold_font(16.0)).color(t.header_primary)).wrap());
-            let line = crate::i18n::trf("This emoji is from a server that is either invite-only or unavailable. {link} about using custom emoji.", &[("link", &LINK)]);
-            let (before, after) = line.split_once(LINK).unwrap_or((&line, ""));
-            let format = |color: Color32| TextFormat { font_id: egui::FontId::proportional(14.0), color, ..Default::default() };
-            let mut job = LayoutJob::default();
-            job.append(before, 0.0, format(t.text_normal));
-            job.append(crate::i18n::tr("Learn more"), 0.0, format(t.text_link));
-            job.append(after, 0.0, format(t.text_normal));
-            job.wrap.max_width = width;
-            let g = ui.fonts(|f| f.layout_job(job));
-            let (rect, _) = ui.allocate_exact_size(g.size(), Sense::hover());
-            let mut link = Rect::NOTHING;
-            for row in &g.rows {
-                for gl in row.glyphs.iter().filter(|gl| gl.section_index == 1) {
-                    link = link.union(Rect::from_min_size(pos2(rect.left() + gl.pos.x, rect.top() + row.rect.top()), vec2(gl.advance_width, row.rect.height())));
-                }
-            }
-            ui.painter().galley(rect.min, g, t.text_normal);
-            if link.is_positive() {
-                let resp = ui.interact(link, ui.id().with("emoji_learn_more"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-                if resp.hovered() {
-                    ui.painter().hline(link.x_range(), link.bottom() - 1.0, Stroke::new(1.0_f32, t.text_link));
-                }
-                clicked = resp.clicked();
-            }
-        });
-    });
-    clicked
-}
-
-/// Discord's small full-width button: Nitro's purple "Get Nitro", or the
-/// brand "Join Server".
-fn cta_button(ui: &mut Ui, t: &Theme, cta: Cta) -> bool {
-    let (label, normal, hover) = match cta {
-        Cta::GetNitro => ("Get Nitro", Color32::from_rgb(0xa3, 0x5b, 0xdb), Color32::from_rgb(0x8f, 0x4a, 0xc9)),
-        _ => ("Join Server", t.accent, t.accent_hover()),
-    };
+/// Discord's small full-width "Join Server" button.
+fn join_button(ui: &mut Ui, t: &Theme) -> bool {
     let (r, _) = ui.allocate_exact_size(vec2(INNER, 32.0), Sense::hover());
-    let b = ui.interact(r, ui.id().with(("emoji_popout_btn", label)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-    ui.painter().rect_filled(r, 8.0, if b.hovered() { hover } else { normal });
-    ui.painter().text(r.center(), Align2::CENTER_CENTER, crate::i18n::tr(label), medium(14.0), Color32::WHITE);
+    let b = ui.interact(r, ui.id().with("emoji_popout_join"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    ui.painter().rect_filled(r, 8.0, if b.hovered() { t.accent_hover() } else { t.accent });
+    ui.painter().text(r.center(), Align2::CENTER_CENTER, crate::i18n::tr("Join Server"), medium(14.0), Color32::WHITE);
     b.clicked()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{describe, Cta};
+    use super::describe;
 
     #[test]
-    fn popout_says_what_discord_says() {
-        // Nitro, in a public server elsewhere: the button joins.
-        assert!(matches!(describe(true, false, false, true), (_, Cta::Join)));
-        // No Nitro: Get Nitro for your servers' emoji and public ones.
-        assert!(matches!(describe(false, true, true, false), (s, Cta::GetNitro) if s.contains("this server")));
-        assert!(matches!(describe(false, false, false, true), (_, Cta::GetNitro)));
-        // A private server you aren't in: nothing to press, the linked line.
-        assert!(matches!(describe(false, false, false, false), ("", Cta::None)));
-        assert!(matches!(describe(true, true, false, false), (s, Cta::None) if s.contains("one of your servers")));
+    fn joining_is_offered_only_for_public_servers_elsewhere() {
+        assert!(describe(false, false, true).1);
+        for (joined, here, public) in [(true, true, true), (true, false, true), (false, false, false)] {
+            assert!(!describe(joined, here, public).1);
+        }
     }
 }

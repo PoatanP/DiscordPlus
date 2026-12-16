@@ -64,7 +64,7 @@ pub(super) fn paint_icon(ui: &Ui, title: &str, center: Pos2, color: Color32) {
             (true, "M18.5 23c.88 0 1.7-.25 2.4-.69l1.4 1.4a1 1 0 0 0 1.4-1.42l-1.39-1.4A4.5 4.5 0 1 0 18.5 23Zm0-2a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"),
             (false, "M3 3a1 1 0 0 0 0 2h18a1 1 0 1 0 0-2H3ZM2 8a1 1 0 0 1 1-1h18a1 1 0 1 1 0 2H3a1 1 0 0 1-1-1ZM3 11a1 1 0 1 0 0 2h11a1 1 0 1 0 0-2H3ZM2 16a1 1 0 0 1 1-1h8a1 1 0 1 1 0 2H3a1 1 0 0 1-1-1ZM3 19a1 1 0 1 0 0 2h8a1 1 0 1 0 0-2H3Z"),
         ]),
-        _ => return super::guild_pages::paint_boost_gem(ui.painter(), center, 20.0, color),
+        _ => return,
     };
     let src = super::settings_icons::shape(key, "0 0 24 24", paths, color);
     egui::Image::new(src).show_loading_spinner(false).paint_at(ui, Rect::from_center_size(center, vec2(20.0, 20.0)));

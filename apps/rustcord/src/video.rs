@@ -2262,7 +2262,7 @@ const MAX_CANVAS_PIXELS: u64 = 4096 * 4096;
 /// [`MAX_CANVAS_PIXELS`] or past what a still may take
 /// ([`crate::net_images::picture_limits`], which it then also keeps to while
 /// decoding frames).
-fn limited<D: image::ImageDecoder>(mut decoder: D) -> Result<D, String> {
+pub fn limited<D: image::ImageDecoder>(mut decoder: D) -> Result<D, String> {
     let (w, h) = decoder.dimensions();
     if u64::from(w) * u64::from(h) > MAX_CANVAS_PIXELS {
         return Err(format!("the animation is too big to play ({w}x{h})"));

@@ -69,11 +69,6 @@ fn schedule_presets(now: DateTime<Local>) -> Vec<(String, DateTime<Local>)> {
     out
 }
 
-/// Discord's gift icon (20px), centred on `c`.
-pub(super) fn paint_gift(p: &egui::Painter, c: Pos2, color: Color32) {
-    super::paint_icon(p, Rect::from_center_size(c, vec2(20.0, 20.0)), crate::style::icon::GIFT, color);
-}
-
 /// Discord's sticker icon (20px), centred on `c`.
 pub(super) fn paint_sticker(p: &egui::Painter, c: Pos2, color: Color32) {
     super::paint_icon(p, Rect::from_center_size(c, vec2(20.0, 20.0)), crate::style::icon::STICKER, color);

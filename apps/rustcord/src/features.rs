@@ -65,16 +65,14 @@ impl PickerTarget {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum EmojiAccess {
     Usable,
-    /// Needs Nitro: shown with a lock, can't be picked.
-    Locked,
-    /// The channel forbids other servers' emoji: not offered at all.
+    /// This account or the channel can't use it: not offered at all.
     Hidden,
 }
 
 /// The current account's emoji rules in one channel, worked out once per
 /// frame. Discord's `getEmojiUnavailableReason` (web module 690521) for
 /// chat and reactions: without Nitro, emoji from other servers (all of them
-/// in DMs) and animated emoji anywhere are locked; integration (`managed`)
+/// in DMs) and animated emoji anywhere are left out; integration (`managed`)
 /// emoji work in other servers. A server channel without Use External Emojis
 /// hides other servers' emoji, Nitro or not.
 #[derive(Clone, Copy, Hash, PartialEq, Eq)]
@@ -94,10 +92,8 @@ impl EmojiRules {
         let own = self.here == Some(from);
         if self.fake {
             EmojiAccess::Usable
-        } else if !own && !self.external {
+        } else if (!own && !self.external) || (!self.nitro && ((!own && !managed) || animated)) {
             EmojiAccess::Hidden
-        } else if !self.nitro && ((!own && !managed) || animated) {
-            EmojiAccess::Locked
         } else {
             EmojiAccess::Usable
         }
@@ -345,14 +341,6 @@ pub struct FullProfile {
     pub opened_frame: u64,
 }
 
-/// Home's other pages (left of the DM list).
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum StorePage {
-    Nitro,
-    Shop,
-    Quests,
-}
-
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub enum FriendsTab {
     #[default]
@@ -373,8 +361,6 @@ pub struct AccountMenu {
     pub status_open: bool,
     /// "Switch Accounts" flyout.
     pub switch_open: bool,
-    /// The "N Orbs" row's wallet flyout.
-    pub orbs_open: bool,
 }
 
 /// Dialogs opened from the server menu and channel gear.
@@ -689,6 +675,9 @@ pub struct LocalPrefs {
     /// When the warnings about people you blocked or ignored in voice were
     /// last answered.
     pub voice_warnings: crate::ui::voice_warning::Dismissed,
+    /// Settings → Customize, and the looks saved there.
+    pub look: crate::ui::customize::Look,
+    pub looks: Vec<crate::ui::customize::SavedLook>,
 }
 
 /// What you picked in a forum's Sort & View menu (None: the forum's default).
@@ -823,6 +812,8 @@ impl Default for LocalPrefs {
             forum_views: Default::default(),
             forum_setup_hidden: Vec::new(),
             voice_warnings: Default::default(),
+            look: Default::default(),
+            looks: Vec::new(),
         }
     }
 }
@@ -1084,7 +1075,7 @@ impl RustCord {
             .guilds
             .iter()
             .find_map(|(gid, g)| g.guild.emojis.iter().find(|e| e.id == Some(id)).map(|e| rules.access(*gid, e.animated, e.managed)))
-            .unwrap_or(EmojiAccess::Locked)
+            .unwrap_or(EmojiAccess::Hidden)
     }
 
     pub fn open_emoji_picker(&mut self, target: PickerTarget, pos: Pos2) {
@@ -1102,7 +1093,7 @@ impl RustCord {
     pub fn pick_emoji(&mut self, picked: PickedEmoji, keep_open: bool) {
         let Some(picker) = self.emoji_picker.as_ref() else { return };
         let burst = picker.burst;
-        // (The pickers don't offer these; a Nitro-locked emoji would reach
+        // (The pickers don't offer these; an emoji you can't use would reach
         // Discord as plain ":name:" text. With FakeNitro a message's go out
         // as links: see `fake_nitro_emojis`. A forum's settings check theirs
         // below: the server's own, which need no Nitro there.)
@@ -1204,15 +1195,12 @@ impl RustCord {
 
     /// Add your reaction (never removes; the picker and menu always add).
     /// Not in a server you only preview (they're hidden there, as in Discord).
-    /// `burst`: as a Super Reaction (Nitro's; without, Discord's upsell).
+    /// `burst`: as a Super Reaction, where this account can (else a plain one).
     pub fn add_reaction(&mut self, channel: Id, msg: Id, emoji: ReactionEmoji, location: &'static str, burst: bool) {
         if self.join_first(channel, crate::ui::discover::JoinAsk::React) {
             return;
         }
-        if burst && !self.has_nitro() {
-            crate::ui::super_reactions::open_upsell(&self.ctx);
-            return;
-        }
+        let burst = burst && self.has_nitro();
         let emoji = crate::app::as_discord_spells(emoji);
         let (already, other) = self.my_reactions_with(channel, msg, &emoji, burst);
         if other {
@@ -1234,7 +1222,7 @@ impl RustCord {
 
     /// Turn `:name:` into `<:name:id>` (server emoji you may use in
     /// `channel`, its server first) or the Unicode emoji (`:smile:` → 😄),
-    /// like Discord does when you send. A Nitro-locked emoji stays `:name:`
+    /// like Discord does when you send. An emoji you can't use stays `:name:`
     /// text. Text inside `code` is left alone.
     pub fn expand_shortcodes(&self, text: &str, channel: Id) -> String {
         let rules = self.message_emoji_rules(Some(channel));
@@ -1625,33 +1613,14 @@ impl RustCord {
         }
     }
 
-    /// Home → Nitro Home / Shop / Quests (loads its data the first time;
-    /// Quests refresh every time, since progress moves).
-    pub fn open_store_page(&mut self, page: StorePage) {
-        self.friends_open = true;
-        self.requests_open = false;
-        self.store_page = Some(page);
-        self.current_channel = None;
-        match page {
-            StorePage::Quests => self.backend.send(Command::FetchQuests),
-            StorePage::Shop if !matches!(self.shop, Some(Ok(_))) => {
-                self.shop = None;
-                self.backend.send(Command::FetchShop);
-                if self.orbs.is_none() {
-                    // The Orbs balance comes with the quests.
-                    self.backend.send(Command::FetchQuests);
-                }
-            }
-            StorePage::Nitro => self.load_nitro(),
-            _ => {}
-        }
+    pub(crate) fn has_nitro(&self) -> bool {
+        self.store.me.as_ref().and_then(|u| u.premium_type).is_some_and(|p| p > 0)
     }
 
     /// Home → Message Requests.
     pub fn open_message_requests(&mut self) {
         self.friends_open = true;
         self.requests_open = true;
-        self.store_page = None;
         self.current_channel = None;
         let missing: Vec<Id> = self
             .store
@@ -1690,7 +1659,7 @@ impl RustCord {
             return;
         }
         self.profile = None;
-        self.account_menu = Some(AccountMenu { pos: anchor, opened_frame: self.frame(), status_open: false, switch_open: false, orbs_open: false });
+        self.account_menu = Some(AccountMenu { pos: anchor, opened_frame: self.frame(), status_open: false, switch_open: false });
         if let Some(me) = self.store.me.clone() {
             if !self.profiles.contains_key(&(me.id, None)) {
                 self.backend.send(Command::FetchProfile { user: me.id, guild: None });

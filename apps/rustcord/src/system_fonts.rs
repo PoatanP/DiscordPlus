@@ -5,6 +5,7 @@
 //! unmapped), and only when a theme asks for a font.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 /// One face of a font family: a file, and the face's index in it (`.ttc`
 /// collections hold several).
@@ -145,6 +146,66 @@ impl Lookup {
 struct Installed {
     face: Face,
     families: Vec<String>,
+    /// It has letters to write with (icon fonts don't).
+    letters: bool,
+}
+
+/// The text fonts on this PC by name, for a picker; None while the first call
+/// is still reading them on its own thread.
+// ponytail: read once per run (and after `add`), so a font installed
+// meanwhile shows after a restart.
+pub fn families(ctx: &eframe::egui::Context) -> Option<Arc<Vec<String>>> {
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let names = family_names(&scan(&font_dirs()));
+            *FAMILIES.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(names));
+            ctx.request_repaint();
+        });
+    });
+    FAMILIES.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+static FAMILIES: Mutex<Option<Arc<Vec<String>>>> = Mutex::new(None);
+
+/// Copies a font file into RustCord's own `fonts` folder, so that it can be
+/// used without being installed; its family's name.
+pub fn add(file: &Path) -> Result<String, String> {
+    let dir = crate::paths::config_dir().ok_or("there's no folder to keep it in")?.join("fonts");
+    let name = add_to(&dir, file)?;
+    if let Some(names) = FAMILIES.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        if !names.iter().any(|n| n.eq_ignore_ascii_case(&name)) {
+            let names = Arc::make_mut(names);
+            names.push(name.clone());
+            names.sort_by_key(|n| n.to_ascii_lowercase());
+        }
+    }
+    Ok(name)
+}
+
+fn add_to(dir: &Path, file: &Path) -> Result<String, String> {
+    let mut faces = Vec::new();
+    read_faces(file, &mut faces);
+    let name = family_names(&faces).into_iter().next().ok_or("it isn't a text font RustCord can read")?;
+    let bytes = std::fs::read(file).map_err(|e| e.to_string())?;
+    let copy = dir.join(file.file_name().ok_or("it has no name")?);
+    match std::fs::read(&copy) {
+        Ok(there) if there == bytes => {}
+        Ok(_) => return Err("another font file with this name was added before".into()),
+        Err(_) => std::fs::create_dir_all(dir).and_then(|()| std::fs::write(&copy, &bytes)).map_err(|e| e.to_string())?,
+    }
+    Ok(name)
+}
+
+/// One name per family: a face also goes by longer ones ("Segoe UI Semibold")
+/// and by names in other languages.
+fn family_names(installed: &[Installed]) -> Vec<String> {
+    let shortest = |f: &Installed| f.families.iter().filter(|n| n.is_ascii()).min_by_key(|n| n.len()).cloned();
+    let mut names: Vec<String> = installed.iter().filter(|f| f.letters).filter_map(shortest).collect();
+    names.sort_by_key(|n| n.to_ascii_lowercase());
+    names.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+    names
 }
 
 /// Where fonts are installed: for everyone, for this user, and RustCord's
@@ -170,6 +231,9 @@ fn font_dirs() -> Vec<PathBuf> {
     dirs
 }
 
+/// The font files read.
+pub const EXTS: [&str; 4] = ["ttf", "otf", "ttc", "otc"];
+
 /// Every face in the font files under these folders (and their subfolders,
 /// a few levels down).
 fn scan(dirs: &[PathBuf]) -> Vec<Installed> {
@@ -187,7 +251,7 @@ fn scan(dirs: &[PathBuf]) -> Vec<Installed> {
                 continue;
             }
             let ext = path.extension().and_then(|x| x.to_str()).map(str::to_ascii_lowercase);
-            if matches!(ext.as_deref(), Some("ttf" | "otf" | "ttc" | "otc")) {
+            if ext.is_some_and(|x| EXTS.contains(&x.as_str())) {
                 read_faces(&path, &mut out);
             }
         }
@@ -217,8 +281,9 @@ fn read_faces(path: &Path, out: &mut Vec<Installed>) {
         if families.is_empty() {
             continue;
         }
+        let letters = face.glyph_index('a').is_some();
         let face = Face { path: path.to_path_buf(), index, weight: face.weight().to_number(), italic: face.is_italic() };
-        out.push(Installed { face, families });
+        out.push(Installed { face, families, letters });
     }
 }
 
@@ -256,6 +321,34 @@ mod tests {
         // A monospace is the default for code, not for text.
         assert_eq!(find(&["monospace"], Use::Code), Found::Default);
         assert_eq!(find(&["monospace"], Use::Text), Found::Missing);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_picker_lists_text_fonts_once() {
+        let names = family_names(&scan(&font_dirs()));
+        let count = |name: &str| names.iter().filter(|n| n.eq_ignore_ascii_case(name)).count();
+        assert_eq!((count("Arial"), count("Segoe UI"), count("Segoe MDL2 Assets")), (1, 1, 0));
+    }
+
+    #[test]
+    fn a_font_file_is_added_once_and_never_over_another() {
+        let root = std::env::temp_dir().join(format!("rustcord-add-font-{}", std::process::id()));
+        let (from, fonts) = (root.join("from"), root.join("fonts"));
+        std::fs::create_dir_all(&from).unwrap();
+        let picked = from.join("mine.ttf");
+        std::fs::write(&picked, include_bytes!("../fonts/dns/dns8-8Bit.ttf")).unwrap();
+        let name = add_to(&fonts, &picked).unwrap();
+        assert!(matches!(Lookup::in_dirs(vec![fonts.clone()]).find(&[name.clone()], Use::Text), Found::Family(_)));
+        // Again, and from the folder itself: still there, still whole.
+        assert_eq!(add_to(&fonts, &picked), Ok(name.clone()));
+        assert_eq!(add_to(&fonts, &fonts.join("mine.ttf")), Ok(name));
+        let other = [include_bytes!("../fonts/dns/dns8-8Bit.ttf").as_slice(), &[0]].concat();
+        std::fs::write(&picked, other).unwrap();
+        assert!(add_to(&fonts, &picked).is_err());
+        std::fs::write(&picked, b"not a font").unwrap();
+        assert!(add_to(&fonts, &picked).is_err());
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[cfg(windows)]

@@ -368,52 +368,10 @@ fn slots_header(ui: &mut Ui, t: &Theme, level: u8, used: usize, slots: usize) {
     ui.add_space(12.0);
 }
 
-/// Discord's card for servers without boosts.
-fn boost_card(ui: &mut Ui, t: &Theme, text: &str) {
-    Frame::none().fill(overlay(0.06)).rounding(8.0).inner_margin(Margin::same(16.0)).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.horizontal_top(|ui| {
-            ui.label(RichText::new(icon::BOOST).font(icon_font(22.0)).color(Color32::from_rgb(0xff, 0x73, 0xfa)));
-            ui.add_space(8.0);
-            ui.vertical(|ui| {
-                ui.label(bold(tr("Get Boosted")).size(16.0).color(t.header_primary));
-                ui.add_space(4.0);
-                ui.label(RichText::new(tr(text)).size(14.0).color(t.text_muted));
-            });
-        });
-    });
-    ui.add_space(24.0);
-}
-
-/// Segoe Fluent "Lock".
-const LOCK: &str = "\u{E72E}";
-
-/// What the next boost levels add: (level, boosts it takes, slots it adds).
-fn level_perks(ui: &mut Ui, t: &Theme, level: u8, perks: &[(u8, u32, usize)], slots: &[usize; 4], more_slots: &str) {
-    for &(lvl, boosts, more) in perks.iter().filter(|(l, ..)| *l > level) {
-        let w = ui.available_width();
-        let (r, _) = ui.allocate_exact_size(vec2(w, 48.0), Sense::hover());
-        let p = ui.painter();
-        p.text(pos2(r.left(), r.center().y), Align2::LEFT_CENTER, LOCK, icon_font(14.0), t.interactive_muted);
-        p.text(pos2(r.left() + 24.0, r.center().y), Align2::LEFT_CENTER, trf("Level {n}", &[("n", &lvl)]), super::bold_font(15.0), t.header_primary);
-        let lw = p.layout_no_wrap(trf("Level {n}", &[("n", &lvl)]), super::bold_font(15.0), t.header_primary).size().x;
-        p.text(pos2(r.left() + 34.0 + lw, r.center().y), Align2::LEFT_CENTER, trf("{n} Boosts", &[("n", &boosts)]), FontId::proportional(14.0), t.text_muted);
-        p.text(
-            pos2(r.right(), r.center().y),
-            Align2::RIGHT_CENTER,
-            trf(more_slots, &[("more", &more), ("total", &slots[lvl as usize])]),
-            FontId::proportional(14.0),
-            t.text_normal,
-        );
-        p.hline(r.x_range(), r.bottom(), Stroke::new(1.0_f32, t.border_subtle));
-    }
-}
-
 // ---- Stickers ---------------------------------------------------------------------
 
 /// Sticker slots by boost level.
 const STICKER_SLOTS: [usize; 4] = [5, 15, 30, 60];
-const STICKER_PERKS: [(u8, u32, usize); 3] = [(1, 2, 10), (2, 7, 15), (3, 14, 30)];
 const STICKER_MAX_BYTES: usize = 512 * 1024;
 const TILE: Vec2 = vec2(128.0, 150.0);
 const TILE_GAP: f32 = 12.0;
@@ -484,19 +442,10 @@ impl RustCord {
         s.calls.poll(self, acts, sticker_done);
 
         let level = super::super::guild_pages::boost_level(&gs.guild).0.min(3);
-        if level == 0 {
-            boost_card(
-                ui,
-                t,
-                "Enjoy more stickers and other perks by boosting your server to Level 1. Each Level unlocks more sticker slots and new benefits for everyone.",
-            );
-        }
         if let Some(v) = self.ss_loaded(ui, t, &tag, &path, acts) {
             let list = v.as_array().map(Vec::as_slice).unwrap_or(&[]);
             self.sticker_grid(ui, t, &mut s, g, list, level);
         }
-        ui.add_space(24.0);
-        level_perks(ui, t, level, &STICKER_PERKS, &STICKER_SLOTS, "+{more} Sticker Slots ({total} total)");
         self.sticker_dialog(ui, t, acts, g, &mut s);
         ui.data_mut(|d| d.insert_temp(id, s));
     }
@@ -754,7 +703,6 @@ fn sticker_done(app: &mut RustCord, call: StickerCall, r: Result<Value, String>)
 
 /// Sound slots by boost level.
 const SOUND_SLOTS: [usize; 4] = [8, 24, 36, 48];
-const SOUND_PERKS: [(u8, u32, usize); 3] = [(1, 2, 16), (2, 7, 12), (3, 14, 12)];
 const SOUND_MAX_BYTES: usize = 512 * 1024;
 /// Discord's longest sound, in seconds.
 const SOUND_MAX_SECS: f32 = 5.2;
@@ -866,8 +814,6 @@ impl RustCord {
             let list = v.get("items").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
             self.sound_list(ui, t, acts, &mut s, g, list, level);
         }
-        ui.add_space(24.0);
-        level_perks(ui, t, level, &SOUND_PERKS, &SOUND_SLOTS, "+{more} Sound Slots ({total} total)");
         self.sound_dialog(ui, t, acts, g, &mut s, &gs.guild.emojis);
         ui.data_mut(|d| d.insert_temp(id, s));
     }

@@ -19,7 +19,6 @@ use eframe::egui::{
     self, pos2, vec2, Align, Align2, CollapsingHeader, Color32, FontId, Frame, Grid, Key, Layout, Margin, Order, Rect, RichText,
     ScrollArea, Sense, Slider, Stroke, TextEdit, Ui,
 };
-use discord::model::Id;
 use discord::settings_proto::Leaf;
 use rencord::{SettingDef, SettingKind, SettingValue};
 use serde_json::{json, Value};
@@ -256,11 +255,6 @@ fn tops_id() -> egui::Id {
     egui::Id::new("settings_section_tops")
 }
 
-/// Scroll Settings → Appearance to its Streamer Mode section when it's next drawn.
-pub(super) fn jump_to_streamer_mode(ctx: &egui::Context) {
-    ctx.data_mut(|d| d.insert_temp(jump_id(), STREAMER_MODE_SECTION));
-}
-
 /// Streamer Mode's section on the Appearance page.
 const STREAMER_MODE_SECTION: usize = 7;
 
@@ -342,7 +336,7 @@ const MIN_ROW_TEXT: f32 = 220.0;
 
 /// A row's text with `side` on its right (`side_w` wide, laid out right to
 /// left), or under the text when the page hasn't room for both.
-fn side_row<R>(ui: &mut Ui, t: &Theme, title: &str, desc: &str, dim: bool, side_w: f32, side: impl FnOnce(&mut Ui) -> R) {
+pub(super) fn side_row<R>(ui: &mut Ui, t: &Theme, title: &str, desc: &str, dim: bool, side_w: f32, side: impl FnOnce(&mut Ui) -> R) {
     let w = ui.available_width() - side_w;
     if w >= MIN_ROW_TEXT {
         ui.horizontal_top(|ui| {
@@ -612,16 +606,6 @@ const NAV: &[(&str, &[Page])] = &[
         ],
     ),
     (
-        "Billing",
-        &[
-            page(SettingsTab::Nitro, "Nitro", "nitro", &[]),
-            page(SettingsTab::ServerBoost, "Server Boost", "boost", &[]),
-            page(SettingsTab::Subscriptions, "Subscriptions", "subscriptions", &[]),
-            page(SettingsTab::GiftInventory, "Gift Inventory", "gift", &["Redeem Codes", "The Gifting Badge", "Gifts I Purchased"]),
-            page(SettingsTab::Billing, "Billing", "billing", &["Payment Methods", "Transaction History"]),
-        ],
-    ),
-    (
         "Experience",
         &[
             page(SettingsTab::VoiceVideo, "Voice & Video", "voice", VOICE_SECTIONS),
@@ -645,6 +629,7 @@ const NAV: &[(&str, &[Page])] = &[
         "RustCord",
         &[
             page(SettingsTab::Plugins, "Rencord Plugins", icon::PLUGIN, &[]),
+            page(SettingsTab::Customize, "Customize", "appearance", &["Accent Colour", "Wallpaper", "Font", "Corners", "Saved Looks"]),
             page(SettingsTab::Themes, "Themes", "appearance", &[]),
             page(SettingsTab::ProcessViewer, "Process Viewer", "developer", &[]),
             page(SettingsTab::Experimental, "Experimental", "experimental", &[]),
@@ -1051,11 +1036,6 @@ impl RustCord {
                             SettingsTab::DataPrivacy => self.data_privacy_tab(ui, &t),
                             SettingsTab::Messaging => self.messaging_tab(ui, &t),
                             SettingsTab::Notifications => self.notifications_tab(ui, &t),
-                            SettingsTab::Nitro => self.nitro_tab(ui, &t),
-                            SettingsTab::ServerBoost => self.boost_tab(ui, &t),
-                            SettingsTab::Subscriptions => self.subscriptions_tab(ui, &t),
-                            SettingsTab::GiftInventory => self.gifts_tab(ui, &t),
-                            SettingsTab::Billing => self.billing_tab(ui, &t),
                             SettingsTab::VoiceVideo => self.voice_tab(ui, &t),
                             SettingsTab::Appearance => self.appearance_tab(ui, &t),
                             SettingsTab::Accessibility => self.accessibility_tab(ui, &t),
@@ -1069,6 +1049,7 @@ impl RustCord {
                             SettingsTab::Experimental => self.experimental_tab(ui, &t),
                             SettingsTab::Plugins => self.plugins_tab(ui, &t),
                             SettingsTab::Themes => self.themes_tab(ui, &t),
+                            SettingsTab::Customize => self.customize_tab(ui, &t),
                             SettingsTab::About => self.about_tab(ui, &t),
                         }
                         ui.add_space(64.0);
@@ -1084,9 +1065,6 @@ impl RustCord {
                 ui.data_mut(|d| d.insert_temp(active_id, now));
             }
         });
-        if self.settings_tab != SettingsTab::Nitro {
-            self.let_go_of_nitro_pictures(ctx);
-        }
         if close {
             self.close_settings(ctx);
         }
@@ -1095,7 +1073,6 @@ impl RustCord {
     pub(crate) fn close_settings(&mut self, ctx: &egui::Context) {
         self.settings_open = false;
         super::standing::close_page(ctx);
-        self.let_go_of_nitro_pictures(ctx);
         ctx.data_mut(|d| {
             d.remove::<String>(egui::Id::new("settings_search"));
             d.remove::<bool>(egui::Id::new("settings_ptt_recording"));
@@ -1997,337 +1974,6 @@ impl RustCord {
         }
     }
 
-    // ---- Billing --------------------------------------------------------------
-
-    /// Billing pages show what you have (Boosts, subscriptions, gifts, past
-    /// payments) and redeem codes. Paying, cancelling and your cards stay on
-    /// discord.com: a button to the real page.
-    fn billing_stub(&mut self, ui: &mut Ui, t: &Theme, text: &str, button: &str, what: &str) {
-        if !text.is_empty() {
-            note(ui, t, text);
-        }
-        if secondary_button(ui, t, button).clicked() {
-            self.open_discord(ui, what);
-        }
-        ui.add_space(8.0);
-    }
-
-    /// A list a billing page shows: `None` while it loads (a spinner or the
-    /// error is drawn), the rows once it's there. Demo mode has none.
-    fn billing_list(&mut self, ui: &mut Ui, t: &Theme, tag: &str, path: &str) -> Option<Vec<Value>> {
-        if self.demo {
-            return Some(Vec::new());
-        }
-        self.api_get_once(tag, path);
-        match self.api_results.get(tag) {
-            Some(Ok(Value::Array(a))) => Some(a.clone()),
-            Some(Ok(_)) => Some(Vec::new()),
-            Some(Err(e)) => {
-                ui.label(RichText::new(crate::i18n::trf("Couldn't load this: {e}", &[("e", &e)])).color(t.danger));
-                if secondary_button(ui, t, "Try again").clicked() {
-                    self.api(tag, reqwest::Method::GET, path.to_string(), None);
-                }
-                None
-            }
-            None => {
-                super::chat_placeholder::text_rows(ui, 3, t.text_normal, 4);
-                None
-            }
-        }
-    }
-
-    fn boost_tab(&mut self, ui: &mut Ui, t: &Theme) {
-        section(ui, t, 0, "Server Boosts");
-        note(ui, t, "Boosting a server unlocks perks for everyone in that server.");
-        if let Some(slots) = self.billing_list(ui, t, "us:boost-slots", "/users/@me/guilds/premium/subscription-slots") {
-            subheading(ui, t, &crate::i18n::trf("Your Boosts — {n}", &[("n", &slots.len())]));
-            if slots.is_empty() {
-                note(ui, t, "You have no Boosts.");
-            }
-            for slot in &slots {
-                let guild = Id::from_value(&slot["premium_guild_subscription"]["guild_id"]);
-                let name = match guild {
-                    Some(g) => self.store.guilds.get(&g).map_or_else(|| crate::i18n::tr("A server you're no longer in").to_string(), |gs| gs.guild.name.clone()),
-                    None => crate::i18n::tr("Unused Boost").to_string(),
-                };
-                let cooldown = slot["cooldown_ends_at"].as_str().and_then(|c| chrono::DateTime::parse_from_rfc3339(c).ok()).filter(|c| *c > chrono::Utc::now());
-                let mut status = match (guild.is_some(), cooldown) {
-                    (_, Some(c)) => crate::i18n::trf("On cooldown until {date}", &[("date", &long_date(&c.to_rfc3339()))]),
-                    (true, None) => crate::i18n::tr("Can be moved to another server").to_string(),
-                    (false, None) => crate::i18n::tr("Ready to use").to_string(),
-                };
-                if slot["canceled"].as_bool() == Some(true) {
-                    status.push_str(&format!(" · {}", crate::i18n::tr("Cancelled")));
-                }
-                Frame::none().fill(overlay(0.04)).stroke(Stroke::new(1.0_f32, t.border_subtle)).rounding(8.0).inner_margin(Margin::symmetric(16.0, 12.0)).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.label(RichText::new(name).font(crate::style::medium(16.0)).color(t.header_primary));
-                    ui.label(RichText::new(status).size(13.0).color(t.text_muted));
-                });
-                ui.add_space(8.0);
-            }
-        }
-        self.billing_stub(ui, t, "Buying, moving and cancelling Boosts happens on Discord (mind the 7-day cooldown).", "Manage Boosts on discord.com", "manage your Boosts");
-        subheading(ui, t, "Perks");
-        /// A cell of Discord's perk table: a value, a tick or a cross.
-        enum Perk {
-            V(&'static str),
-            Yes,
-            No,
-        }
-        use Perk::{No, Yes, V};
-        let perks: &[(&str, [Perk; 3])] = &[
-            ("Emoji Slots", [V("100"), V("150"), V("250")]),
-            ("Sticker Slots", [V("15"), V("30"), V("60")]),
-            ("Soundboard Slots", [V("24"), V("36"), V("48")]),
-            ("Stream Quality", [V("720p & 60fps"), V("1440p & 60fps"), V("1440p & 60fps")]),
-            ("Audio Quality", [V("128kbps"), V("256kbps"), V("384kbps")]),
-            ("Upload Size Limit", [V("10MB"), V("50MB"), V("100MB")]),
-            ("Video Stage Seats", [V("50"), V("150"), V("300")]),
-            ("Animated Server Icon", [Yes, Yes, Yes]),
-            ("Server Invite Background", [Yes, Yes, Yes]),
-            ("Server Banner", [No, V("Static"), V("Animated")]),
-            ("Custom Role Icons", [No, Yes, Yes]),
-            ("Custom Invite Link", [No, No, Yes]),
-        ];
-        Grid::new("boost_perks").num_columns(4).spacing(vec2(28.0, 12.0)).show(ui, |ui| {
-            ui.label("");
-            for (level, boosts) in [("Level 1", "2 Boosts"), ("Level 2", "7 Boosts"), ("Level 3", "14 Boosts")] {
-                ui.vertical(|ui| {
-                    ui.label(RichText::new(crate::i18n::tr(level)).font(crate::style::medium(15.0)).color(t.header_primary));
-                    ui.label(RichText::new(crate::i18n::tr(boosts)).size(12.0).color(t.text_muted));
-                });
-            }
-            ui.end_row();
-            for (name, levels) in perks {
-                ui.label(RichText::new(crate::i18n::tr(name)).size(15.0).color(t.header_primary));
-                for cell in levels {
-                    let (name, color) = match cell {
-                        V(v) => {
-                            ui.label(RichText::new(crate::i18n::tr(v)).size(15.0).color(t.text_normal));
-                            continue;
-                        }
-                        Yes => ("check", t.header_primary),
-                        No => ("cross", t.interactive_muted),
-                    };
-                    let (rect, _) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
-                    if let Some(src) = super::settings_icons::icon(name, color) {
-                        egui::Image::new(src).paint_at(ui, rect);
-                    }
-                }
-                ui.end_row();
-            }
-        });
-    }
-
-    fn subscriptions_tab(&mut self, ui: &mut Ui, t: &Theme) {
-        section(ui, t, 0, "Subscriptions");
-        self.want_subscriptions();
-        if let Some(subs) = self.billing_list(ui, t, super::nitro::SUBSCRIPTIONS, super::nitro::SUBSCRIPTIONS_AGAIN) {
-            if subs.is_empty() {
-                note(ui, t, "You have no subscriptions.");
-            }
-            for sub in &subs {
-                let plans: Vec<String> = sub["items"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .map(|item| {
-                        let name = crate::i18n::tr(plan_name(item["plan_id"].as_str().unwrap_or("")));
-                        match item["quantity"].as_u64().unwrap_or(1) {
-                            0 | 1 => name.to_string(),
-                            n => crate::i18n::trf("{n} × {name}", &[("n", &n), ("name", &name)]),
-                        }
-                    })
-                    .collect();
-                let title = if plans.is_empty() { crate::i18n::tr("Subscription").to_string() } else { plans.join(" + ") };
-                let end = sub["current_period_end"].as_str().map(long_date).unwrap_or_default();
-                let (state, color) = match sub["status"].as_u64().unwrap_or(1) {
-                    1 => ("Active", Color32::from_rgb(0x23, 0xa5, 0x5a)),
-                    2 => ("Payment overdue", t.danger),
-                    3 => ("Cancelled", Color32::from_rgb(0xf0, 0xb2, 0x32)),
-                    4 => ("Ended", t.text_muted),
-                    6 => ("On hold", Color32::from_rgb(0xf0, 0xb2, 0x32)),
-                    _ => ("Inactive", t.text_muted),
-                };
-                let when = match sub["status"].as_u64().unwrap_or(1) {
-                    1 if !end.is_empty() => crate::i18n::trf("Renews on {end}", &[("end", &end)]),
-                    3 if !end.is_empty() => crate::i18n::trf("Ends on {end}", &[("end", &end)]),
-                    _ => String::new(),
-                };
-                let since = sub["created_at"].as_str().map(long_date).unwrap_or_default();
-                Frame::none().fill(overlay(0.04)).stroke(Stroke::new(1.0_f32, t.border_subtle)).rounding(8.0).inner_margin(Margin::symmetric(16.0, 12.0)).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(&title).font(crate::style::medium(16.0)).color(t.header_primary));
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.label(RichText::new(crate::i18n::tr(state)).font(crate::style::medium(14.0)).color(color));
-                        });
-                    });
-                    if !when.is_empty() {
-                        ui.label(RichText::new(when).size(14.0).color(t.text_normal));
-                    }
-                    if !since.is_empty() {
-                        ui.label(RichText::new(crate::i18n::trf("Subscribed since {since}", &[("since", &since)])).size(13.0).color(t.text_muted));
-                    }
-                });
-                ui.add_space(8.0);
-            }
-        }
-        self.billing_stub(ui, t, "Changing or cancelling a plan happens on Discord.", "Manage Subscriptions on discord.com", "manage your subscriptions");
-    }
-
-    fn gifts_tab(&mut self, ui: &mut Ui, t: &Theme) {
-        section(ui, t, 0, "Redeem Codes");
-        note(ui, t, "Received a code for Nitro or a game? That's exciting! Enter it below.");
-        let code_id = egui::Id::new("settings_gift_code");
-        let mut text: String = ui.data(|d| d.get_temp(code_id)).unwrap_or_default();
-        // A pasted gift link works too: the code is its last part.
-        let code: String = text.trim().trim_end_matches('/').rsplit('/').next().unwrap_or("").chars().filter(|c| c.is_ascii_alphanumeric()).collect();
-        let mut look_up = false;
-        ui.horizontal(|ui| {
-            Frame::none().fill(Color32::from_black_alpha(31)).stroke(Stroke::new(1.0_f32, overlay(0.2))).rounding(8.0).inner_margin(Margin::symmetric(10.0, 8.0)).show(ui, |ui| {
-                let r = ui.add(TextEdit::singleline(&mut text).frame(false).hint_text("WUMP-USWU-MPUS-WUMP").desired_width(ui.available_width() - 130.0));
-                look_up |= r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-            });
-            look_up |= primary_button(ui, t, "Check Code").clicked();
-        });
-        ui.data_mut(|d| d.insert_temp(code_id, text));
-        if look_up && !code.is_empty() && !self.demo {
-            self.api_results.remove("us:gift-redeem");
-            self.api("us:gift-code", reqwest::Method::GET, format!("/entitlements/gift-codes/{code}?with_application=false&with_subscription_plan=true"), None);
-        }
-        ui.add_space(8.0);
-        if self.api_busy("us:gift-code") || self.api_busy("us:gift-redeem") {
-            ui.spinner();
-        }
-        match self.api_results.get("us:gift-redeem") {
-            Some(Ok(_)) => {
-                ui.label(RichText::new(crate::i18n::tr("Redeemed! It's on your account now.")).font(crate::style::medium(15.0)).color(Color32::from_rgb(0x23, 0xa5, 0x5a)));
-            }
-            Some(Err(e)) => {
-                ui.label(RichText::new(crate::i18n::trf("Couldn't redeem that code: {e}", &[("e", &e)])).color(t.danger));
-            }
-            None => {}
-        }
-        let found = match self.api_results.get("us:gift-code") {
-            Some(Ok(v)) => Some(Ok(v.clone())),
-            Some(Err(e)) => Some(Err(e.clone())),
-            None => None,
-        };
-        match found {
-            Some(Ok(gift)) if !matches!(self.api_results.get("us:gift-redeem"), Some(Ok(_))) => {
-                let what = gift["subscription_plan"]["name"].as_str().or(gift["store_listing"]["sku"]["name"].as_str()).unwrap_or(crate::i18n::tr("A gift")).to_string();
-                let used = gift["redeemed"].as_bool() == Some(true) || (gift["max_uses"].as_u64().is_some_and(|m| m > 0 && gift["uses"].as_u64().unwrap_or(0) >= m));
-                let expired = gift["expires_at"].as_str().and_then(|e| chrono::DateTime::parse_from_rfc3339(e).ok()).is_some_and(|e| e < chrono::Utc::now());
-                let from = gift["user"]["global_name"].as_str().or(gift["user"]["username"].as_str()).map(|u| crate::i18n::trf("From {u}", &[("u", &u)])).unwrap_or_default();
-                let gift_code = gift["code"].as_str().unwrap_or("").to_string();
-                let mut redeem = false;
-                Frame::none().fill(overlay(0.04)).stroke(Stroke::new(1.0_f32, t.border_subtle)).rounding(8.0).inner_margin(Margin::symmetric(16.0, 12.0)).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        ui.vertical(|ui| {
-                            ui.label(RichText::new(&what).font(crate::style::medium(16.0)).color(t.header_primary));
-                            if !from.is_empty() {
-                                ui.label(RichText::new(&from).size(13.0).color(t.text_muted));
-                            }
-                        });
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if used {
-                                ui.label(RichText::new(crate::i18n::tr("Already redeemed")).size(14.0).color(t.text_muted));
-                            } else if expired {
-                                ui.label(RichText::new(crate::i18n::tr("Expired")).size(14.0).color(t.text_muted));
-                            } else {
-                                redeem = primary_button(ui, t, "Redeem").clicked();
-                            }
-                        });
-                    });
-                });
-                if redeem && !gift_code.is_empty() {
-                    self.api("us:gift-redeem", reqwest::Method::POST, format!("/entitlements/gift-codes/{gift_code}/redeem"), Some(json!({ "channel_id": null, "payment_source_id": null })));
-                }
-            }
-            Some(Err(e)) => {
-                let text = if e.contains("404") || e.contains("10038") { crate::i18n::tr("That code isn't valid. Check it and try again.").to_string() } else { crate::i18n::trf("Couldn't check that code: {e}", &[("e", &e)]) };
-                ui.label(RichText::new(text).color(t.danger));
-            }
-            _ => {}
-        }
-        if self.demo {
-            note(ui, t, "You're in demo mode: codes aren't checked.");
-        }
-
-        section(ui, t, 1, "The Gifting Badge");
-        Grid::new("gifting_badge").num_columns(2).spacing(vec2(28.0, 8.0)).show(ui, |ui| {
-            for (name, n) in [("Patron", "Gifted 1x"), ("Champion", "Gifted 2x"), ("Luminary", "Gifted 3x"), ("Icon", "Gifted 6x"), ("Hero", "Gifted 10x"), ("Legend", "Gifted 20x")] {
-                ui.label(RichText::new(crate::i18n::tr(name)).font(crate::style::medium(15.0)).color(t.header_primary));
-                ui.label(RichText::new(crate::i18n::tr(n)).size(14.0).color(t.text_muted));
-                ui.end_row();
-            }
-        });
-        ui.add_space(8.0);
-        note(ui, t, "Your badge progresses as you gift. Exceptions include when a gift is refunded or when fraud is detected.");
-
-        section(ui, t, 2, "Gifts I Purchased");
-        if let Some(gifts) = self.billing_list(ui, t, "us:gifts", "/users/@me/entitlements/gifts") {
-            if gifts.is_empty() {
-                note(ui, t, "You have no gifts waiting to be given.");
-            }
-            for gift in &gifts {
-                let name = gift["sku"]["name"].as_str().or(gift["subscription_plan"]["name"].as_str()).unwrap_or(crate::i18n::tr("A gift"));
-                Frame::none().fill(overlay(0.04)).stroke(Stroke::new(1.0_f32, t.border_subtle)).rounding(8.0).inner_margin(Margin::symmetric(16.0, 12.0)).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.label(RichText::new(name).font(crate::style::medium(16.0)).color(t.header_primary));
-                    ui.label(RichText::new(crate::i18n::tr("Not given yet. Create its gift link on discord.com.")).size(13.0).color(t.text_muted));
-                });
-                ui.add_space(8.0);
-            }
-        }
-    }
-
-    fn billing_tab(&mut self, ui: &mut Ui, t: &Theme) {
-        section(ui, t, 0, "Payment Methods");
-        self.billing_stub(ui, t, "Your cards and other payment methods, your gift card balance and where to add a new one.", "Manage Payment Methods on discord.com", "manage your payment methods");
-        section(ui, t, 1, "Transaction History");
-        if let Some(payments) = self.billing_list(ui, t, "us:payments", "/users/@me/billing/payments?limit=30") {
-            if payments.is_empty() {
-                note(ui, t, "You have no past payments.");
-            }
-            for pay in &payments {
-                let what = pay["description"].as_str().filter(|d| !d.is_empty()).or(pay["sku"]["name"].as_str()).unwrap_or(crate::i18n::tr("Payment"));
-                let date = pay["created_at"].as_str().map(long_date).unwrap_or_default();
-                let amount = money(pay["amount"].as_i64().unwrap_or(0), pay["currency"].as_str().unwrap_or(""));
-                let refunded = pay["amount_refunded"].as_i64().unwrap_or(0) > 0;
-                let (state, color) = match pay["status"].as_u64().unwrap_or(1) {
-                    0 => ("Pending", t.text_muted),
-                    1 if refunded => ("Refunded", Color32::from_rgb(0xf0, 0xb2, 0x32)),
-                    1 => ("", t.text_muted),
-                    2 => ("Failed", t.danger),
-                    3 => ("Reversed", Color32::from_rgb(0xf0, 0xb2, 0x32)),
-                    4 => ("Refunded", Color32::from_rgb(0xf0, 0xb2, 0x32)),
-                    _ => ("Cancelled", t.text_muted),
-                };
-                ui.horizontal(|ui| {
-                    ui.set_height(44.0);
-                    ui.vertical(|ui| {
-                        ui.add_space(4.0);
-                        ui.label(RichText::new(what).size(15.0).color(t.header_primary));
-                        ui.label(RichText::new(&date).size(13.0).color(t.text_muted));
-                    });
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.label(RichText::new(&amount).font(crate::style::medium(15.0)).color(t.header_primary));
-                        if !state.is_empty() {
-                            ui.add_space(8.0);
-                            ui.label(RichText::new(crate::i18n::tr(state)).size(13.0).color(color));
-                        }
-                    });
-                });
-                let y = ui.cursor().top();
-                ui.painter().hline(ui.max_rect().x_range(), y, Stroke::new(1.0_f32, t.border_subtle));
-            }
-        }
-    }
-
     /// Data & Privacy → "Request my data": pick what goes in the package,
     /// then ask Discord for it (it emails you a link; one request per 30 days).
     fn data_request(&mut self, ui: &mut Ui, t: &Theme) {
@@ -2424,7 +2070,7 @@ impl RustCord {
         });
         ui.add_space(16.0);
         if let Some(k) = pick {
-            // Like Discord: a plain theme drops the Nitro colour theme.
+            // Like Discord: a plain theme drops the colour theme.
             self.prefs.theme_color = Some("none".into());
             // Picking one yourself stops following Windows.
             self.prefs.theme_follow_device = false;
@@ -2444,7 +2090,7 @@ impl RustCord {
                 self.set_discord_setting("theme", json!(discord));
             }
         }
-        // Discord's Nitro colour themes.
+        // Discord's colour themes.
         subheading(ui, t, "Colour Themes");
         note(ui, t, "Tints all of RustCord with one of Discord's gradients. The first one follows the theme you picked in Discord.");
         let choice = self.prefs.theme_color.clone();
@@ -3387,7 +3033,7 @@ impl RustCord {
     /// Under a theme with a wallpaper: whether it loaded, and how much of it
     /// shows through the panels (the see-through window's setting).
     fn theme_wallpaper_settings(&mut self, ui: &mut Ui, t: &Theme) {
-        if self.theme_extra.wallpaper.is_none() {
+        if self.theme_extra.wallpaper.is_none() || self.prefs.look.wallpaper.is_some() {
             return;
         }
         ui.add_space(16.0);
@@ -4213,39 +3859,4 @@ fn scope_text(scope: &str) -> String {
 /// ISO-8601 time; empty if it isn't one.
 fn long_date(iso: &str) -> String {
     chrono::DateTime::parse_from_rfc3339(iso).map(|d| crate::dates::format(&d.with_timezone(&chrono::Local), crate::dates::Format::LongDate)).unwrap_or_default()
-}
-
-/// An amount in a currency's smallest unit, as Discord's receipts show it.
-pub(super) fn money(minor: i64, currency: &str) -> String {
-    let code = currency.to_ascii_uppercase();
-    // (Discord's own currency: whole Orbs.)
-    if code == "DISCORD_ORB" {
-        return format!("{minor} Orbs");
-    }
-    // (Currencies without cents.)
-    if matches!(code.as_str(), "JPY" | "KRW" | "VND" | "CLP" | "HUF") {
-        return format!("{minor} {code}");
-    }
-    let value = format!("{}.{:02}", minor / 100, (minor % 100).abs());
-    match code.as_str() {
-        "USD" => format!("${value}"),
-        "EUR" => format!("€{value}"),
-        "GBP" => format!("£{value}"),
-        _ => format!("{value} {code}"),
-    }
-}
-
-/// Discord's subscription plans by id (its own, long-lived ids).
-fn plan_name(plan: &str) -> &'static str {
-    match plan {
-        "511651880837840896" => "Nitro Monthly",
-        "511651885459963904" => "Nitro Yearly",
-        "511651871736201216" => "Nitro Classic Monthly",
-        "511651876987469824" => "Nitro Classic Yearly",
-        "978380692553465866" => "Nitro Basic Monthly",
-        "1024422698568122368" => "Nitro Basic Yearly",
-        "590665532894740483" => "Server Boost Monthly",
-        "590665538238152709" => "Server Boost Yearly",
-        _ => "Subscription",
-    }
 }

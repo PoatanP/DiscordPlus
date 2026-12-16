@@ -112,7 +112,6 @@ impl RustCord {
                             return;
                         }
 
-                        pick(row(ui, icon::BOOST, "Server Boost", false, None), GuildAct::Boost);
                         // The tag's chip in front of "Server Tag".
                         if let Some((tag, badge)) = &tag {
                             let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), super::dense(36.0)), Sense::click());

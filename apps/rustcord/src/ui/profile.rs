@@ -2896,11 +2896,6 @@ impl RustCord {
         let bold14 = bold_font(14.0);
         let label14 = crate::style::medium(14.0);
         let subtle = if t.light { t.header_secondary } else { Color32::from_rgb(0xb5, 0xba, 0xc1) };
-        let mut orbs_open = menu.orbs_open;
-        // Your Orbs balance (Discord's GET /users/@me/virtual-currency/balance).
-        let orbs: Option<u64> = self.api_results.get("orbs-balance").and_then(|r| r.as_ref().ok()).and_then(|v| v["balance"].as_u64());
-        // Not answered yet (it's asked for the first time the menu opens).
-        let orbs_loading = !self.api_results.contains_key("orbs-balance");
 
         let mut actions = Vec::new();
         let mut out = CardOut::default();
@@ -2978,7 +2973,6 @@ impl RustCord {
                                 if r.hovered() {
                                     status_open = false;
                                     switch_open = false;
-                                    orbs_open = false;
                                 }
                                 divider(ui);
                                 let shown = current.as_str();
@@ -2987,7 +2981,6 @@ impl RustCord {
                                 if r.hovered() || r.clicked() {
                                     status_open = true;
                                     switch_open = false;
-                                    orbs_open = false;
                                     flyout_at = Some(r.rect.right_top());
                                 } else if status_open {
                                     flyout_at = Some(r.rect.right_top());
@@ -3002,33 +2995,6 @@ impl RustCord {
                                     if r.hovered() {
                                         status_open = false;
                                         switch_open = false;
-                                        orbs_open = false;
-                                    }
-                                }
-                                // Discord's "560 Orbs" row: your balance; its flyout is the wallet.
-                                if let Some(n) = orbs {
-                                    divider(ui);
-                                    let r = row(ui, Some(icon::ORBS), None, &crate::i18n::trf("{n} Orbs", &[("n", &super::popups::group_digits(n))]), true, subtle);
-                                    if r.hovered() || r.clicked() {
-                                        orbs_open = true;
-                                        status_open = false;
-                                        switch_open = false;
-                                        flyout_at = Some(r.rect.right_top());
-                                    } else if orbs_open {
-                                        flyout_at = Some(r.rect.right_top());
-                                    }
-                                } else if orbs_loading {
-                                    // Its place is kept while the balance loads, with a
-                                    // placeholder line for the amount: the rows below
-                                    // would jump when it came.
-                                    divider(ui);
-                                    let r = row(ui, Some(icon::ORBS), None, "", false, subtle);
-                                    let line = Rect::from_min_size(r.rect.left_center() + vec2(32.0, -6.0), vec2(72.0, 12.0));
-                                    ui.painter().rect_filled(line, 6.0, overlay(0.1));
-                                    if r.hovered() {
-                                        status_open = false;
-                                        switch_open = false;
-                                        orbs_open = false;
                                     }
                                 }
                             });
@@ -3037,7 +3003,6 @@ impl RustCord {
                                 if r.hovered() || r.clicked() {
                                     switch_open = true;
                                     status_open = false;
-                                    orbs_open = false;
                                     flyout_at = Some(r.rect.right_top());
                                 } else if switch_open {
                                     flyout_at = Some(r.rect.right_top());
@@ -3050,7 +3015,6 @@ impl RustCord {
                                 if r.hovered() {
                                     status_open = false;
                                     switch_open = false;
-                                    orbs_open = false;
                                 }
                             });
                         });
@@ -3062,48 +3026,6 @@ impl RustCord {
 
         // Flyouts to the right of their row, like Discord's.
         let mut flyout_rect = None;
-        let mut open_page: Option<crate::features::StorePage> = None;
-        if let (Some(at), true, Some(n)) = (flyout_at, orbs_open, orbs) {
-            let fly = egui::Area::new(egui::Id::new("orbs_flyout"))
-                .order(Order::Tooltip)
-                .fixed_pos(at + vec2(16.0, -16.0))
-                .constrain(true)
-                .show(ctx, |ui| {
-                    Frame::none()
-                        .fill(t.surface_high)
-                        .rounding(8.0)
-                        .stroke(Stroke::new(1.0_f32, t.border_subtle))
-                        .shadow(POPOUT_SHADOW)
-                        .inner_margin(Margin::same(16.0))
-                        .show(ui, |ui| {
-                            ui.set_width(308.0);
-                            ui.spacing_mut().item_spacing.y = 0.0;
-                            ui.horizontal(|ui| {
-                                // The orb before the balance (#246: only its space was there).
-                                let (orb, _) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::hover());
-                                super::paint_icon(ui.painter(), orb, icon::ORBS, t.header_primary);
-                                ui.add_space(12.0);
-                                ui.label(RichText::new(super::popups::group_digits(n)).font(FontId::new(32.0, egui::FontFamily::Name(crate::style::STRONG.into()))).color(t.header_primary));
-                            });
-                            ui.add_space(16.0);
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 12.0;
-                                for (glyph, label, page) in [(icon::QUESTS, "Quests", crate::features::StorePage::Quests), (icon::SHOP, "Shop", crate::features::StorePage::Shop)] {
-                                    let (r, resp) = ui.allocate_exact_size(vec2(148.0, 40.0), Sense::click());
-                                    ui.painter().rect_filled(r, 8.0, overlay(if resp.hovered() { 0.2 } else { 0.12 }));
-                                    let galley = ui.painter().layout_no_wrap(label.to_string(), crate::style::medium(16.0), t.header_primary);
-                                    let x = r.center().x - (galley.size().x + 26.0) / 2.0;
-                                    super::paint_icon(ui.painter(), Rect::from_center_size(pos2(x + 9.0, r.center().y), vec2(18.0, 18.0)), glyph, t.header_primary);
-                                    ui.painter().galley(pos2(x + 26.0, r.center().y - galley.size().y / 2.0), galley, t.header_primary);
-                                    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                                        open_page = Some(page);
-                                    }
-                                }
-                            });
-                        });
-                });
-            flyout_rect = Some(fly.response.rect);
-        }
         if let (Some(at), true) = (flyout_at, status_open || switch_open) {
             let fly = egui::Area::new(egui::Id::new("account_flyout"))
                 .order(Order::Tooltip)
@@ -3156,10 +3078,6 @@ impl RustCord {
         if let Some(m) = self.account_menu.as_mut() {
             m.status_open = status_open;
             m.switch_open = switch_open;
-            m.orbs_open = orbs_open;
-        }
-        if orbs.is_none() && !self.api_results.contains_key("orbs-balance") && !self.api_busy("orbs-balance") {
-            self.api("orbs-balance", reqwest::Method::GET, "/users/@me/virtual-currency/balance", None);
         }
         for a in actions {
             if let UiAction::Reveal(id, k) = a {
@@ -3172,11 +3090,7 @@ impl RustCord {
             i.pointer.any_click()
                 && i.pointer.interact_pos().is_some_and(|p| !area.response.rect.contains(p) && !flyout_rect.is_some_and(|f| f.contains(p)))
         });
-        if let Some(page) = open_page {
-            self.account_menu = None;
-            self.current_guild = None;
-            self.open_store_page(page);
-        } else if let Some(s) = set_status {
+        if let Some(s) = set_status {
             self.set_status(&s, custom_now);
             self.account_menu = None;
         } else if let Some(pick) = switch_pick {

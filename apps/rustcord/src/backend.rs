@@ -154,11 +154,6 @@ pub enum Command {
     FetchWallpaper(String),
     /// A text attachment's first 50 KB, for its preview.
     FetchTextPreview(String),
-    /// Quests + Orbs balance.
-    FetchQuests,
-    /// Accept a quest (with its sealed traffic metadata), then refresh.
-    EnrollQuest { quest: Id, sealed: Option<String> },
-    FetchShop,
     /// Ask the gateway to put you in (or take you out of: `channel` None) a
     /// voice channel: op 4.
     VoiceState { guild: Option<Id>, channel: Option<Id>, mute: bool, deaf: bool },
@@ -361,9 +356,6 @@ pub enum Event {
     FriendRequest(Result<String, String>),
     Apps(Vec<discord::model::AppInfo>),
     Gifs { query: Option<String>, result: Result<Vec<discord::model::Gif>, String> },
-    /// Quests and the Orbs balance (None if that call failed).
-    Quests(Result<(discord::commerce::QuestList, Option<u64>), String>),
-    Shop(Result<discord::commerce::Shop, String>),
     /// Answer to `Command::Api`.
     Api { tag: String, result: Result<serde_json::Value, String> },
     /// Something happened in the voice call (with its `VoiceConnect` generation).
@@ -1233,32 +1225,6 @@ async fn run(mut rx: UnboundedReceiver<Command>, base: Emitter) {
                         Some(_) => em.emit(Event::FriendRequest(Err(crate::i18n::tr("Discord didn't accept the captcha. Try again.").into()))),
                         None => em.emit(Event::FriendRequest(Err(error))),
                     }
-                });
-            }
-            Command::FetchQuests => {
-                let (http, em) = (http.clone(), em.clone());
-                tokio::spawn(async move {
-                    let (quests, orbs) = tokio::join!(http.quests(), http.orb_balance());
-                    em.emit(Event::Quests(quests.map(|q| (q, orbs.ok())).map_err(|e| format!("{e:#}"))));
-                });
-            }
-            Command::EnrollQuest { quest, sealed } => {
-                let (http, em) = (http.clone(), em.clone());
-                tokio::spawn(async move {
-                    match http.enroll_quest(quest, sealed.as_deref()).await {
-                        Ok(()) => {
-                            em.emit(Event::Info("Quest accepted.".into()));
-                            let (quests, orbs) = tokio::join!(http.quests(), http.orb_balance());
-                            em.emit(Event::Quests(quests.map(|q| (q, orbs.ok())).map_err(|e| format!("{e:#}"))));
-                        }
-                        Err(e) => em.emit(Event::Error(crate::i18n::trf("Couldn't accept the quest: {e}", &[("e", &format!("{e:#}"))]))),
-                    }
-                });
-            }
-            Command::FetchShop => {
-                let (http, em) = (http.clone(), em.clone());
-                tokio::spawn(async move {
-                    em.emit(Event::Shop(http.collectibles_shop().await.map_err(|e| format!("{e:#}"))));
                 });
             }
             Command::VoiceState { guild, channel, mute, deaf } => {
@@ -2195,6 +2161,27 @@ pub fn spawn_wallpaper_fetch(client: reqwest::Client, url: String, em: Emitter) 
     });
 }
 
+/// `blur` in percent.
+pub fn decode_wallpaper(bytes: &[u8], blur: f32) -> Result<egui::ColorImage, String> {
+    crate::net_images::survive_panic("wallpaper", || {
+        let picture = crate::net_images::decode_limited(bytes).map_err(|e| format!("not a picture RustCord can show ({e})"))?;
+        let (w, h) = WALLPAPER_MAX_SIZE;
+        let picture = if picture.width() > w || picture.height() > h { picture.resize(w, h, image::imageops::FilterType::Triangle) } else { picture };
+        let picture = if blur > 0.0 {
+            // Blurred small (it's stretched over the window again): quick, and
+            // the detail lost is what the blur takes anyway.
+            let smaller = 1.0 + blur / 10.0;
+            let side = |px: u32| ((px as f32 / smaller) as u32).max(1);
+            picture.resize_exact(side(picture.width()), side(picture.height()), image::imageops::FilterType::Triangle).blur(1.0 + blur / 25.0)
+        } else {
+            picture
+        };
+        let rgba = picture.into_rgba8();
+        let size = [rgba.width() as usize, rgba.height() as usize];
+        Ok(crate::net_images::rgba_into_image(size, rgba.into_raw()))
+    })
+}
+
 async fn fetch_wallpaper(client: &reqwest::Client, url: &str) -> Result<egui::ColorImage, String> {
     if !url.starts_with("https://") {
         return Err("only https:// pictures are loaded".into());
@@ -2245,18 +2232,7 @@ async fn fetch_wallpaper(client: &reqwest::Client, url: &str) -> Result<egui::Co
             body
         }
     };
-    tokio::task::spawn_blocking(move || {
-        crate::net_images::survive_panic("wallpaper", || {
-            let picture = crate::net_images::decode_limited(&bytes).map_err(|e| format!("not a picture RustCord can show ({e})"))?;
-            let (w, h) = WALLPAPER_MAX_SIZE;
-            let picture = if picture.width() > w || picture.height() > h { picture.resize(w, h, image::imageops::FilterType::Triangle) } else { picture };
-            let rgba = picture.into_rgba8();
-            let size = [rgba.width() as usize, rgba.height() as usize];
-            Ok(crate::net_images::rgba_into_image(size, rgba.into_raw()))
-        })
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    tokio::task::spawn_blocking(move || decode_wallpaper(&bytes, 0.0)).await.map_err(|e| e.to_string())?
 }
 
 /// The cache file's name for a wallpaper link (FNV-1a).
@@ -2286,4 +2262,22 @@ async fn account_request(http: &Http, method: reqwest::Method, path: &str, body:
         return Ok(json!({ "__mfa": v["mfa"] }));
     }
     Err(Http::error_message(&v))
+}
+
+#[cfg(test)]
+mod wallpaper_tests {
+    use super::decode_wallpaper;
+
+    #[test]
+    fn pictures_decode_sharp_or_blurred() {
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_fn(200, 100, |x, _| image::Rgb([if x < 100 { 0 } else { 255 }; 3])).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let sharp = decode_wallpaper(png.get_ref(), 0.0).unwrap();
+        assert_eq!(sharp.size, [200, 100]);
+        let blurred = decode_wallpaper(png.get_ref(), 100.0).unwrap();
+        // The hard edge in the middle has become a grey.
+        let middle = blurred.pixels[blurred.size[0] * (blurred.size[1] / 2) + blurred.size[0] / 2].r();
+        assert!((60..=200).contains(&middle), "{middle}");
+        assert!(decode_wallpaper(b"not a picture", 0.0).is_err());
+    }
 }

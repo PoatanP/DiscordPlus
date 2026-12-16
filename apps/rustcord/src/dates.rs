@@ -51,6 +51,7 @@ pub enum Format {
     /// "Dec 5, 2026, 5:51 PM" (server Members table).
     ShortMonthDateTime,
     /// "12/5".
+    #[allow(dead_code)] // (cldr.rs's rows follow this order.)
     DayMonth,
     /// "December 5".
     LongDayMonth,

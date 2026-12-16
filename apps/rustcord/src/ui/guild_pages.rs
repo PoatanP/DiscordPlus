@@ -1,8 +1,6 @@
-//! A server's channel-list header (banner, Boost Goal bar, and the Events /
-//! Server Shop / Members / Server Boosts rows) and what those rows open:
-//! RustCord's own Server Boosts page, Discord's Members table and the Server
-//! Shop in place of the chat, and the Events popup with Discord's Create
-//! Event flow.
+//! A server's channel-list header (banner, and the Events / Members rows) and
+//! what those rows open: Discord's Members table in place of the chat, and the
+//! Events popup with Discord's Create Event flow.
 
 use super::button::Look;
 use super::paint_avatar;
@@ -49,15 +47,10 @@ const G_CALENDAR: &str = "\u{E787}";
 const G_PIN: &str = "\u{E707}";
 const G_LINK: &str = "\u{E71B}";
 const G_LEFT: &str = "\u{E76B}";
-const G_OPEN: &str = "\u{E8A7}";
-const G_CONTACT: &str = "\u{E77B}";
-const G_DOWNLOAD: &str = "\u{E896}";
 /// A page shown in place of the chat.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum GuildPage {
     Members,
-    Boosts,
-    Shop,
     Customize,
     Browse,
     Guide,
@@ -70,8 +63,6 @@ pub struct GuildPages {
     pub open: Option<(Id, GuildPage, Option<Id>)>,
     pub events: Option<EventsPopup>,
     pub members: Option<MembersPage>,
-    /// The Server Boosts page (what Discord sent for it, the perks pop-up).
-    pub boosts: super::boosts::BoostsState,
     pub(super) onboarding: super::onboarding::State,
     /// Positions before a drag-and-drop reorder, put back if Discord refuses it.
     pub reorder_undo: Vec<(Id, i32, Option<Id>)>,
@@ -592,57 +583,6 @@ fn can_see_members(perms: u64) -> bool {
     perms & (permissions::MANAGE_GUILD | KICK_MEMBERS | BAN_MEMBERS | MODERATE_MEMBERS) != 0
 }
 
-/// Server Shop row, as Discord shows it: the server sells something, or it's
-/// eligible for creator monetization and you could set a shop up. (A server
-/// without either has no row, even for its owner.)
-fn shows_shop(g: &Guild, perms: u64) -> bool {
-    ["CREATOR_STORE_PAGE", "PRODUCTS_AVAILABLE_FOR_PURCHASE", "ROLE_SUBSCRIPTIONS_AVAILABLE_FOR_PURCHASE"]
-        .iter()
-        .any(|f| has_feature(g, f))
-        || (["CREATOR_MONETIZABLE", "CREATOR_MONETIZABLE_PROVISIONAL", "ROLE_SUBSCRIPTIONS_ENABLED"].iter().any(|f| has_feature(g, f))
-            && perms & permissions::MANAGE_GUILD != 0)
-}
-
-/// A rounded rect filled with a left → right gradient.
-fn gradient_rrect(painter: &egui::Painter, rect: Rect, r: f32, left: Color32, right: Color32) {
-    let mut outline = Vec::new();
-    egui::epaint::tessellator::path::rounded_rectangle(&mut outline, rect, Rounding::same(r));
-    let color = |x: f32| left.lerp_to_gamma(right, ((x - rect.left()) / rect.width().max(1.0)).clamp(0.0, 1.0));
-    let mut mesh = egui::Mesh::default();
-    mesh.colored_vertex(rect.center(), color(rect.center().x));
-    for p in &outline {
-        mesh.colored_vertex(*p, color(p.x));
-    }
-    let n = outline.len() as u32;
-    for i in 0..n {
-        mesh.add_triangle(0, 1 + i, 1 + (i + 1) % n);
-    }
-    painter.add(egui::Shape::mesh(mesh));
-}
-
-fn hexagon(c: Pos2, r: f32) -> Vec<Pos2> {
-    (0..6)
-        .map(|i| {
-            let a = std::f32::consts::FRAC_PI_3 * i as f32 - std::f32::consts::FRAC_PI_2;
-            c + vec2(a.cos() * r * 0.9, a.sin() * r)
-        })
-        .collect()
-}
-
-/// Discord's Server Boost gem: a hexagon outline with a solid core.
-pub(super) fn paint_boost_gem(p: &egui::Painter, c: Pos2, size: f32, color: Color32) {
-    let r = size / 2.0;
-    p.add(egui::Shape::closed_line(hexagon(c, r), Stroke::new((size / 9.0).max(1.4), color)));
-    p.add(egui::Shape::convex_polygon(hexagon(c, r * 0.42), color, Stroke::NONE));
-}
-
-/// A 4-point sparkle.
-fn paint_sparkle(p: &egui::Painter, c: Pos2, r: f32, color: Color32) {
-    let k = r * 0.28;
-    let pts = vec![c + vec2(0.0, -r), c + vec2(k, -k), c + vec2(r, 0.0), c + vec2(k, k), c + vec2(0.0, r), c + vec2(-k, k), c + vec2(-r, 0.0), c + vec2(-k, -k)];
-    p.add(egui::Shape::convex_polygon(pts, color, Stroke::NONE));
-}
-
 /// Discord's medium button (40 px, a 16 px label).
 fn button(ui: &mut Ui, t: &Theme, look: Look, label: &str, enabled: bool) -> Response {
     super::button::Button::new(look, label).enabled(enabled).show(ui, t)
@@ -804,38 +744,7 @@ pub(super) fn paint_header_shadow(painter: &egui::Painter, header: Rect, opacity
     painter.add(egui::Shape::mesh(mesh));
 }
 
-/// The "Boost Goal" bar. Discord's goal is everything Boosts can buy: Level 3
-/// (14) plus every standalone perk (Server Tag 3, Enhanced Role Styles 3 and
-/// the four badge packs 3 + 5 + 3 + 2), 33 in all; a server Discord gives
-/// Level 3 for free only counts the perks.
-/// Discord's boost progress pill: the panel surface, a pink fill (40 % at its
-/// leading edge fading to 10 %) inset 2 px, 12 px semibold labels and a chevron.
-fn paint_boost_bar(ui: &Ui, bar: Rect, goal: u32, boosts: u32, hovered: bool, t: &Theme) {
-    let p = ui.painter();
-    let goal_label = crate::i18n::tr("Boost Goal");
-    let label = if boosts >= goal { format!("{goal_label} \u{1F389}") } else { goal_label.to_string() };
-    let right = if boosts >= goal { crate::i18n::trf("{boosts} Boosts", &[("boosts", &boosts)]) } else { crate::i18n::trf("{boosts}/{goal} Boosts", &[("boosts", &boosts), ("goal", &goal)]) };
-    let frac = (boosts as f32 / goal.max(1) as f32).clamp(0.0, 1.0);
-    let h = bar.height();
-    if !super::paint_theme_surface(ui.ctx(), p, bar, h / 2.0, super::surface::PANEL, t) {
-        p.rect_filled(bar, h / 2.0, t.bg_secondary_alt);
-    }
-    if hovered {
-        p.rect_filled(bar, h / 2.0, t.bg_hover);
-    }
-    if frac > 0.0 {
-        let inner = bar.shrink(2.0);
-        let fill = Rect::from_min_size(inner.min, vec2((inner.width() * frac).max(inner.height()).min(inner.width()), inner.height()));
-        let pink = |a: f32| crate::style::rgba(255, 76, 210, (a * 255.0) as u8);
-        gradient_rrect(p, fill, fill.height() / 2.0, pink(0.1), pink(0.4));
-    }
-    let text = t.text_normal;
-    super::paint_text_emoji(ui, p, pos2(bar.left() + 8.0, bar.center().y), &label, bold_font(12.0), text);
-    p.text(pos2(bar.right() - 14.0, bar.center().y), Align2::CENTER_CENTER, icon::CHEVRON, icon_font(9.0), text);
-    p.text(pos2(bar.right() - 22.0, bar.center().y), Align2::RIGHT_CENTER, right, bold_font(12.0), text);
-}
-
-/// One fixed row under the banner (Events, Server Shop, …).
+/// One fixed row under the banner (Events, …).
 fn header_row(ui: &mut Ui, t: &Theme, glyph: Option<&str>, label: &str, selected: bool) -> Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::click());
     let inner = Rect::from_min_max(pos2(rect.left() + 8.0, rect.top() + 1.0), pos2(rect.right() - 8.0, rect.bottom() - 1.0));
@@ -1296,40 +1205,6 @@ fn join_method(row: &MemberRow) -> (Option<&'static str>, String) {
     (None, crate::i18n::tr(text).to_string())
 }
 
-struct Product {
-    name: String,
-    description: String,
-    price: Option<String>,
-    role: bool,
-}
-
-fn price_text(cents: u64, currency: &str) -> String {
-    let amount = format!("{}.{:02}", cents / 100, cents % 100);
-    match currency.to_ascii_lowercase().as_str() {
-        "usd" => format!("${amount}"),
-        "eur" => format!("€{amount}"),
-        "gbp" => format!("£{amount}"),
-        other => format!("{amount} {}", other.to_uppercase()),
-    }
-}
-
-fn parse_products(v: &Value) -> Vec<Product> {
-    let list = v.as_array().or_else(|| v["listings"].as_array()).or_else(|| v["products"].as_array());
-    list.into_iter()
-        .flatten()
-        .filter(|p| p["published"].as_bool() != Some(false) || p.get("published").is_none())
-        .map(|p| {
-            let cents = p["price_tier"].as_u64().or_else(|| p["price"]["amount"].as_u64());
-            Product {
-                name: p["name"].as_str().unwrap_or(crate::i18n::tr("Product")).to_string(),
-                description: p["description"].as_str().unwrap_or_default().to_string(),
-                price: cents.map(|c| price_text(c, p["price"]["currency"].as_str().unwrap_or("usd"))),
-                role: Id::from_value(&p["role_id"]).is_some(),
-            }
-        })
-        .collect()
-}
-
 /// Modal chrome over a dimmed window. The card is a sublayer of the dim, so
 /// it always sits right above it (a press on the dim raises the dim) while
 /// its own drop-downs can still open on top. Returns whether the dim was
@@ -1407,13 +1282,6 @@ impl RustCord {
         self.server_menu = None;
         match page {
             GuildPage::Customize | GuildPage::Browse | GuildPage::Guide => self.onboarding_open(guild, page),
-            GuildPage::Boosts => self.boosts_open(guild),
-            GuildPage::Shop => {
-                let tag = format!("gp:shop:{guild}");
-                if !self.api_busy(&tag) {
-                    self.api(&tag, Method::GET, format!("/guilds/{guild}/products"), None);
-                }
-            }
             GuildPage::Members => {
                 self.guild_pages.members = Some(MembersPage::new(guild));
                 self.members_fetch(false);
@@ -1538,24 +1406,20 @@ impl RustCord {
         allowed.then(|| format!("https://cdn.discordapp.com/banners/{gid}/{hash}.png?size=480"))
     }
 
-    /// Top of a server's channel list: the rest of the banner, the Boost Goal
-    /// bar and the Events / Server Shop / Members / Server Boosts rows.
+    /// Top of a server's channel list: the rest of the banner and
+    /// the Events / Members rows.
     pub(super) fn guild_list_header(&mut self, ui: &mut Ui, gid: Id, t: &Theme, banner: Option<&str>) {
         let Some(gs) = self.store.guilds.get(&gid) else { return };
-        let (_, boosts) = boost_level(&gs.guild);
-        let goal = super::boosts::boost_goal(&gs.guild);
-        let bar = gs.guild.premium_progress_bar_enabled.unwrap_or(false);
         let perms = self.store.guild_perms(gid);
-        let shop = shows_shop(&gs.guild, perms);
         // Discord's Members page: Community servers, ones approving members by
         // hand, and others that switched "Show Members In Channel List" on.
         let members = ["COMMUNITY", "MEMBER_VERIFICATION_MANUAL_APPROVAL", "ENABLED_MODERATION_EXPERIENCE_FOR_NON_COMMUNITY"].iter().any(|f| has_feature(&gs.guild, f)) && can_see_members(perms);
         if banner.is_some() {
             // The banner itself is painted behind the header and the list
             // (`paint_sidebar_banner`); here Discord's spacer keeps the first
-            // rows below it: the boost bar 19 px under the banner.
+            // rows below it.
             let banner_bottom = ui.max_rect().top() - super::HEADER + BANNER_H;
-            let need = banner_bottom + if bar { 19.0 } else { 8.0 } - ui.cursor().top();
+            let need = banner_bottom + 8.0 - ui.cursor().top();
             if need > 0.0 {
                 ui.add_space(need);
             }
@@ -1571,20 +1435,6 @@ impl RustCord {
                 }
                 None => {}
             }
-        }
-        if bar {
-            // Discord: a 26 px pill 12 px in from both sides, then a divider.
-            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::click());
-            let b = Rect::from_min_max(pos2(r.left() + 12.0, r.top()), pos2(r.right() - 13.0, r.bottom()));
-            paint_boost_bar(ui, b, goal, boosts, resp.hovered(), t);
-            if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                open = Some(Some(GuildPage::Boosts));
-            }
-            ui.add_space(12.0);
-            let y = ui.cursor().top() + 0.5;
-            let x = ui.max_rect().x_range();
-            ui.painter().hline((x.min + 16.0)..=(x.max - 16.0), y, Stroke::new(1.0_f32, t.border_subtle));
-            ui.add_space(13.0);
         }
         let shown = self.guild_pages.open.filter(|_| self.guild_page_active()).map(|(_, p, _)| p);
         let (guide, channels) = super::onboarding::sidebar(&self.store, gid);
@@ -1603,14 +1453,8 @@ impl RustCord {
                 open = Some(Some(page));
             }
         }
-        if shop && header_row(ui, t, Some(icon::SHOP), "Server Shop", shown == Some(GuildPage::Shop)).clicked() {
-            open = Some(Some(GuildPage::Shop));
-        }
         if members && header_row(ui, t, Some(icon::PEOPLE), "Members", shown == Some(GuildPage::Members)).clicked() {
             open = Some(Some(GuildPage::Members));
-        }
-        if header_row(ui, t, Some(icon::BOOST), "Server Boosts", shown == Some(GuildPage::Boosts)).clicked() {
-            open = Some(Some(GuildPage::Boosts));
         }
         // Discord: the divider 11 px under the last row, the category right after.
         ui.add_space(11.0);
@@ -1633,9 +1477,7 @@ impl RustCord {
         let Some((gid, page, _)) = self.guild_pages.open else { return };
         match page {
             GuildPage::Customize | GuildPage::Browse | GuildPage::Guide => self.onboarding_ui(ui, gid, page),
-            GuildPage::Boosts => self.boosts_page_ui(ui, gid),
             GuildPage::Members => self.members_page_ui(ui, gid),
-            GuildPage::Shop => self.shop_page_ui(ui, gid),
         }
     }
 
@@ -2108,186 +1950,6 @@ impl RustCord {
             // Discord: a row opens the member's Mod View when you may, else their profile.
             MembersAction::Open(u, _) if self.can_mod_view(gid) => self.open_mod_view(gid, *u),
             MembersAction::Open(u, at) => self.open_profile(*u, Some(gid), at),
-        }
-    }
-
-    // ---- Server Shop --------------------------------------------------------
-
-    fn shop_page_ui(&mut self, ui: &mut Ui, gid: Id) {
-        let t = self.theme.clone();
-        let Some(gs) = self.store.guilds.get(&gid) else { return };
-        let name = gs.guild.name.clone();
-        let manage = self.store.has_perm(gid, permissions::MANAGE_GUILD);
-        let me = self.store.me.as_ref().map(|u| u.display_name().to_string()).unwrap_or_default();
-        let tag = format!("gp:shop:{gid}");
-        let products: Option<Vec<Product>> = match self.api_result(&tag) {
-            None if self.api_busy(&tag) => None,
-            Some(Ok(v)) => Some(parse_products(v)),
-            // Not set up (or not available to you): the intro.
-            _ => Some(Vec::new()),
-        };
-        let empty = products.as_ref().is_some_and(|p| p.is_empty());
-        let mut open_web = false;
-        page_header(ui, &t, "gp_shop_header", "Server Shop", Some(icon::SHOP), |ui| {
-            if manage && empty {
-                ui.add_space(8.0);
-                Frame::none()
-                    .rounding(6.0)
-                    .stroke(Stroke::new(1.0_f32, t.border_subtle))
-                    .inner_margin(Margin::symmetric(10.0, 4.0))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 6.0;
-                            ui.label(RichText::new("\u{ED1A}").font(icon_font(12.0)).color(t.text_muted));
-                            ui.label(RichText::new(crate::i18n::tr("Your members can't see this page until a product is published.")).size(12.5).color(t.text_muted));
-                        });
-                    });
-            }
-        });
-        CentralPanel::default().frame(Frame::none().fill(t.page(t.bg_primary))).show_inside(ui, |ui| {
-            ScrollArea::vertical().id_salt("gp_shop_scroll").auto_shrink([false, false]).show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                let full = ui.available_width();
-                let w = (full - 48.0).min(920.0);
-                let left = ui.max_rect().left() + (full - w) / 2.0;
-                ui.add_space(24.0);
-
-                // Banner: "Server Shop" with sparkles.
-                let (row, _) = ui.allocate_exact_size(vec2(full, 150.0), Sense::hover());
-                let hero = Rect::from_min_size(pos2(left, row.top()), vec2(w, 150.0));
-                let p = ui.painter();
-                gradient_rrect(p, hero, 14.0, Color32::from_rgb(0x58, 0x65, 0xf2), Color32::from_rgb(0xb3, 0x6c, 0xf0));
-                for (dx, dy, r) in [(0.1, 0.3, 6.0), (0.18, 0.72, 4.0), (0.82, 0.25, 7.0), (0.9, 0.68, 4.0), (0.72, 0.8, 3.0), (0.28, 0.2, 3.0)] {
-                    paint_sparkle(p, pos2(hero.left() + hero.width() * dx, hero.top() + hero.height() * dy), r, Color32::WHITE.gamma_multiply(0.8));
-                }
-                p.text(hero.center() - vec2(0.0, 20.0), Align2::CENTER_CENTER, icon::SHOP, icon_font(34.0), Color32::WHITE);
-                p.text(hero.center() + vec2(0.0, 22.0), Align2::CENTER_CENTER, crate::i18n::tr("Server Shop"), bold_font(28.0), Color32::WHITE);
-                ui.add_space(16.0);
-
-                // Welcome card.
-                let intro_h = 92.0;
-                let (row, _) = ui.allocate_exact_size(vec2(full, intro_h), Sense::hover());
-                let card = Rect::from_min_size(pos2(left, row.top()), vec2(w, intro_h));
-                let p = ui.painter();
-                p.rect_filled(card, 12.0, t.bg_secondary);
-                p.rect_stroke(card, 12.0, Stroke::new(1.0_f32, t.border_subtle));
-                let bubble = pos2(card.left() + 46.0, card.center().y);
-                p.circle_filled(bubble, 26.0, Color32::from_rgb(0x8a, 0x6c, 0xf6));
-                p.text(bubble, Align2::CENTER_CENTER, icon::SHOP, icon_font(22.0), Color32::WHITE);
-                let tp = ui.painter_at(card.shrink(8.0));
-                let (title, line1, line2) = match (&products, manage) {
-                    (Some(list), _) if !list.is_empty() => (
-                        crate::i18n::trf("{name}'s Shop", &[("name", &name)]),
-                        crate::i18n::tr("Roles and downloads from this server.").to_string(),
-                        crate::i18n::tr("Buying happens on discord.com, where your payment details are.").to_string(),
-                    ),
-                    (_, true) => (
-                        crate::i18n::tr("Shop access unlocked!").to_string(),
-                        crate::i18n::trf("Hey {me}! This is where your server can offer members roles and downloads.", &[("me", &me)]),
-                        crate::i18n::tr("Members won't see it until you publish your first product.").to_string(),
-                    ),
-                    _ => (
-                        crate::i18n::tr("Nothing for sale yet").to_string(),
-                        crate::i18n::trf("{name} hasn't published anything in its shop.", &[("name", &name)]),
-                        crate::i18n::tr("Check back later!").to_string(),
-                    ),
-                };
-                tp.text(pos2(card.left() + 88.0, card.top() + 26.0), Align2::LEFT_CENTER, title, bold_font(20.0), t.header_primary);
-                tp.text(pos2(card.left() + 88.0, card.top() + 52.0), Align2::LEFT_CENTER, line1, FontId::proportional(14.0), t.text_normal);
-                tp.text(pos2(card.left() + 88.0, card.top() + 72.0), Align2::LEFT_CENTER, line2, FontId::proportional(13.0), t.text_muted);
-                ui.add_space(20.0);
-
-                match &products {
-                    None => {
-                        // Stand-in cards (260+ wide, 250 tall, 14 apart) until the shop arrives.
-                        let (gap, w) = (14.0, ui.available_width());
-                        let cols = ((w + gap) / (260.0 + gap)).floor().max(1.0);
-                        super::chat_placeholder::tiles(ui, t.text_normal, vec2((w - gap * (cols - 1.0)) / cols, 250.0), gap, cols as usize, 8.0);
-                    }
-                    Some(list) if !list.is_empty() => {
-                        let gap = 14.0;
-                        let cols = ((w + gap) / (260.0 + gap)).floor().max(1.0) as usize;
-                        let cw = (w - gap * (cols as f32 - 1.0)) / cols as f32;
-                        for chunk in list.chunks(cols) {
-                            let (row, _) = ui.allocate_exact_size(vec2(full, 250.0), Sense::hover());
-                            for (j, prod) in chunk.iter().enumerate() {
-                                let r = Rect::from_min_size(pos2(left + j as f32 * (cw + gap), row.top()), vec2(cw, 250.0));
-                                let resp = ui.interact(r, egui::Id::new(("gp_product", row.top() as i64, j)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-                                let p = ui.painter();
-                                p.rect_filled(r, 12.0, if resp.hovered() { t.bg_secondary_alt } else { t.bg_secondary });
-                                p.rect_stroke(r, 12.0, Stroke::new(1.0_f32, t.border_subtle));
-                                let art = Rect::from_min_size(r.min + vec2(10.0, 10.0), vec2(cw - 20.0, 120.0));
-                                gradient_rrect(p, art, 8.0, Color32::from_rgb(0x4e, 0x5d, 0xe8), Color32::from_rgb(0xa8, 0x5c, 0xe6));
-                                p.text(art.center(), Align2::CENTER_CENTER, if prod.role { G_CONTACT } else { G_DOWNLOAD }, icon_font(34.0), Color32::WHITE);
-                                let kind = if prod.role { "ROLE" } else { "DOWNLOAD" };
-                                let g = p.layout_no_wrap(crate::i18n::tr(kind).to_string(), bold_font(10.5), Color32::WHITE);
-                                let chip = Rect::from_min_size(art.min + vec2(8.0, 8.0), g.size() + vec2(12.0, 6.0));
-                                p.rect_filled(chip, 4.0, Color32::from_black_alpha(110));
-                                p.galley(chip.min + vec2(6.0, 3.0), g, Color32::WHITE);
-                                let tp = ui.painter_at(r.shrink(12.0));
-                                tp.text(pos2(r.left() + 14.0, art.bottom() + 20.0), Align2::LEFT_CENTER, &prod.name, bold_font(16.0), t.header_primary);
-                                let desc = tp.layout(prod.description.chars().take(140).collect(), FontId::proportional(13.0), t.text_muted, cw - 28.0);
-                                tp.galley(pos2(r.left() + 14.0, art.bottom() + 34.0), desc, t.text_muted);
-                                if let Some(price) = &prod.price {
-                                    tp.text(pos2(r.left() + 14.0, r.bottom() - 22.0), Align2::LEFT_CENTER, price, bold_font(15.0), t.header_primary);
-                                }
-                                let b = Rect::from_min_size(pos2(r.right() - 84.0, r.bottom() - 36.0), vec2(72.0, 28.0));
-                                p.rect_filled(b, 6.0, if resp.hovered() { t.accent.lerp_to_gamma(Color32::BLACK, 0.12) } else { t.accent });
-                                p.text(b.center(), Align2::CENTER_CENTER, crate::i18n::tr("View"), bold_font(13.0), Color32::WHITE);
-                                if resp.on_hover_text(crate::i18n::tr("Opens the shop on discord.com")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                                    open_web = true;
-                                }
-                            }
-                            ui.add_space(gap);
-                        }
-                    }
-                    Some(_) if manage => {
-                        // What a shop can hold, and where to set it up.
-                        let gap = 14.0;
-                        let cols = if w >= 640.0 { 2 } else { 1 };
-                        let cw = (w - gap * (cols as f32 - 1.0)) / cols as f32;
-                        let cards: [(&str, &str, &str, &str); 2] = [
-                            (G_DOWNLOAD, "Sell a download or a role", "Wallpapers, presets, guides, or a role that unlocks", "members-only channels. You set the price."),
-                            (G_OPEN, "What will your first product be?", "Products are created and priced in Discord's", "Server Shop settings on discord.com."),
-                        ];
-                        for chunk in cards.chunks(cols) {
-                            let (row, _) = ui.allocate_exact_size(vec2(full, 210.0), Sense::hover());
-                            for (j, (glyph, title, l1, l2)) in chunk.iter().enumerate() {
-                                let r = Rect::from_min_size(pos2(left + j as f32 * (cw + gap), row.top()), vec2(cw, 210.0));
-                                let p = ui.painter();
-                                p.rect_filled(r, 12.0, t.bg_secondary);
-                                p.rect_stroke(r, 12.0, Stroke::new(1.0_f32, t.border_subtle));
-                                let art = Rect::from_min_size(r.min, vec2(cw, 110.0));
-                                let mut art_round = Rounding::same(12.0);
-                                art_round.sw = 0.0;
-                                art_round.se = 0.0;
-                                p.rect_filled(art, art_round, if j == 0 { Color32::from_rgb(0x6a, 0x5c, 0xf0) } else { Color32::from_rgb(0x3b, 0x3f, 0x8c) });
-                                for (dx, dy, rr) in [(0.15, 0.3, 14.0), (0.8, 0.25, 10.0), (0.88, 0.75, 16.0), (0.25, 0.8, 9.0)] {
-                                    p.circle_filled(pos2(art.left() + art.width() * dx, art.top() + art.height() * dy), rr, Color32::WHITE.gamma_multiply(0.08));
-                                }
-                                p.text(art.center(), Align2::CENTER_CENTER, *glyph, icon_font(38.0), Color32::WHITE);
-                                let tp = ui.painter_at(r.shrink(8.0));
-                                tp.text(pos2(r.left() + 16.0, art.bottom() + 24.0), Align2::LEFT_CENTER, crate::i18n::tr(title), bold_font(16.0), t.header_primary);
-                                tp.text(pos2(r.left() + 16.0, art.bottom() + 50.0), Align2::LEFT_CENTER, crate::i18n::tr(l1), FontId::proportional(13.0), t.text_muted);
-                                tp.text(pos2(r.left() + 16.0, art.bottom() + 68.0), Align2::LEFT_CENTER, crate::i18n::tr(l2), FontId::proportional(13.0), t.text_muted);
-                            }
-                            ui.add_space(gap);
-                        }
-                        ui.add_space(6.0);
-                        ui.horizontal(|ui| {
-                            ui.add_space(left - ui.max_rect().left());
-                            if button(ui, &t, Look::Primary, "Set Up on discord.com", true).clicked() {
-                                open_web = true;
-                            }
-                        });
-                    }
-                    Some(_) => {}
-                }
-                ui.add_space(40.0);
-            });
-        });
-        if open_web {
-            self.ctx.open_url(egui::OpenUrl::new_tab(format!("https://discord.com/channels/{gid}/shop")));
         }
     }
 

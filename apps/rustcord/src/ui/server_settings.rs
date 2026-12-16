@@ -361,7 +361,7 @@ enum Page {
     Tag,
     /// System messages, default notifications, inactive channel, widget.
     Engagement,
-    /// Boost progress bar, banner, invite background, custom invite link.
+    /// Banner, invite background, custom invite link.
     BoostPerks,
     Emoji,
     Stickers,
@@ -417,8 +417,6 @@ struct GuildDraft {
     afk_channel: Option<Id>,
     afk_timeout: u32,
     notifications: u8,
-    /// Boost Perks: "Show Boost progress bar".
-    progress_bar: bool,
 }
 
 impl GuildDraft {
@@ -434,7 +432,6 @@ impl GuildDraft {
                 n => n as u32,
             },
             notifications: vu64(v, "default_message_notifications") as u8,
-            progress_bar: vbool(v, "premium_progress_bar_enabled"),
         }
     }
 }
@@ -797,8 +794,6 @@ enum Act {
     OpenUrl(&'static str),
     /// Server Tag → "Adopt Tag": wear this server's tag.
     AdoptTag,
-    /// Server Tag → a locked badge / "Unlock with Boosting": the badge packs.
-    BadgePacks,
     /// Anything a page in another file needs done with `&mut RustCord` (the
     /// pages in `ss_*.rs` keep their own state in egui's temp memory).
     Run(Box<dyn FnOnce(&mut RustCord)>),
@@ -893,8 +888,8 @@ impl RustCord {
     }
 
     /// Open Server Settings on its Server Tag page (its first page when you
-    /// can't manage the server): where the tag's letters, badge and colours
-    /// are set, or the "Unlock with Boosting" prompt without the perk.
+    /// can't manage the server, or it can't have a tag): where the tag's
+    /// letters, badge and colours are set.
     pub fn open_server_tag(&mut self, guild: Id) {
         self.open_server_settings(guild);
         if self.ss_pages(Target::Server(guild)).contains(&Page::Tag) {
@@ -1086,10 +1081,14 @@ impl RustCord {
                 // People, Apps, Moderation, then Community and Template.
                 if manage {
                     v.push(Page::Overview);
-                    // Discord lists Server Tag even before the perk is unlocked.
-                    v.push(Page::Tag);
+                    // (Listed only where the server has them.)
+                    if feature("GUILD_TAGS") {
+                        v.push(Page::Tag);
+                    }
                     v.push(Page::Engagement);
-                    v.push(Page::BoostPerks);
+                    if super::guild_pages::boost_level(&gs.guild).0 > 0 || ["BANNER", "INVITE_SPLASH", "VANITY_URL"].iter().any(|f| feature(f)) {
+                        v.push(Page::BoostPerks);
+                    }
                 }
                 if p & (MANAGE_GUILD_EXPRESSIONS | CREATE_GUILD_EXPRESSIONS) != 0 {
                     v.extend([Page::Emoji, Page::Stickers, Page::Soundboard]);
@@ -1642,18 +1641,11 @@ impl RustCord {
                 }
                 self.set_server_tag(Some(g));
             }
-            Act::BadgePacks => {
-                let Some(g) = guild else { return };
-                if st.can_leave(now) {
-                    st.close = true;
-                    self.open_boost_badge_packs(g);
-                }
-            }
             Act::Run(f) => f(self),
         }
     }
 
-    /// Boost Perks: pick an image and save it as the server's `field`
+    /// Banner & Invites: pick an image and save it as the server's `field`
     /// ("banner" or "splash") right away.
     fn ss_upload_guild_image(&mut self, g: Id, field: &str) {
         let Some(path) = rfd::FileDialog::new().set_title(tr("Choose an image")).add_filter(tr("Images"), &IMAGE_EXTS).pick_file() else {
@@ -1704,9 +1696,6 @@ impl RustCord {
                 }
                 if c.notifications != o.notifications {
                     b.insert("default_message_notifications".into(), json!(c.notifications));
-                }
-                if c.progress_bar != o.progress_bar {
-                    b.insert("premium_progress_bar_enabled".into(), json!(c.progress_bar));
                 }
                 match &st.icon {
                     IconEdit::Keep => {}
@@ -1933,7 +1922,7 @@ impl RustCord {
                 item(ui, st, Page::Overview, "Server Profile");
                 item(ui, st, Page::Tag, "Server Tag");
                 item(ui, st, Page::Engagement, "Engagement");
-                item(ui, st, Page::BoostPerks, "Boost Perks");
+                item(ui, st, Page::BoostPerks, "Banner & Invites");
                 // A titled group of pages, shown when you can open any of them.
                 let group = |ui: &mut Ui, st: &mut Ss, heading: &str, items: &[(Page, &str)]| {
                     if !items.iter().any(|(p, _)| pages.contains(p)) {
@@ -2263,26 +2252,17 @@ impl RustCord {
         }
     }
 
-    // ---- Server → Boost Perks -----------------------------------------------------------
+    // ---- Server → Banner & Invites ------------------------------------------------------
 
     fn ss_boost_perks(&self, ui: &mut Ui, t: &Theme, st: &mut Ss, acts: &mut Vec<Act>, g: Id) {
-        title(ui, t, "Boost Perks");
+        title(ui, t, "Banner & Invites");
         let Some(gs) = self.store.guilds.get(&g) else { return };
-        let Some(edit) = st.guild.as_mut() else {
+        if st.guild.is_none() {
             self.ss_loaded(ui, t, &tag_guild(g), &format!("/guilds/{g}"), acts);
             return;
-        };
-        let d = &mut edit.cur;
+        }
         let level = super::guild_pages::boost_level(&gs.guild).0;
-        switch_row(
-            ui,
-            t,
-            "Show Boost progress bar",
-            Some("Servers with the Boost progress bar enabled get more Boosts. This progress bar will display in your channel list, attached to your server name (or server banner if you have one set)."),
-            &mut d.progress_bar,
-        );
-
-        // Images Discord unlocks by level; each saves when picked.
+        // The images this server may have; each saves when picked.
         for (key, name, need, feature, desc, field) in [
             (
                 "banner",
@@ -2301,24 +2281,14 @@ impl RustCord {
                 "splash",
             ),
         ] {
+            if level < need && !super::guild_pages::has_feature(&gs.guild, feature) {
+                continue;
+            }
             divider(ui, t);
-            ui.horizontal(|ui| {
-                ui.label(bold(tr(name)).size(16.0).color(t.header_primary));
-                ui.label(RichText::new(trf("LVL {n}", &[("n", &need)])).size(11.0).color(t.text_muted));
-            });
+            ui.label(bold(tr(name)).size(16.0).color(t.header_primary));
             ui.add_space(6.0);
             help(ui, t, desc);
             ui.add_space(10.0);
-            let unlocked = level >= need || super::guild_pages::has_feature(&gs.guild, feature);
-            if !unlocked {
-                if btn(ui, t, Btn::Primary, "Unlock with Boosting", true).clicked() {
-                    acts.push(Act::Run(Box::new(move |app: &mut RustCord| {
-                        app.ctx.data_mut(|d| d.remove::<Ss>(state_id()));
-                        app.open_guild_page(g, super::guild_pages::GuildPage::Boosts);
-                    })));
-                }
-                continue;
-            }
             let has = self.api_result(&tag_guild(g)).and_then(|r| r.as_ref().ok()).is_some_and(|v| v[field].is_string());
             ui.horizontal(|ui| {
                 if btn(ui, t, Btn::Primary, "Upload Image", true).clicked() {
@@ -2332,11 +2302,11 @@ impl RustCord {
         }
 
         // Custom invite link (Level 3 / VANITY_URL).
+        if !super::guild_pages::has_feature(&gs.guild, "VANITY_URL") {
+            return;
+        }
         divider(ui, t);
-        ui.horizontal(|ui| {
-            ui.label(bold(tr("Custom Invite Link")).size(16.0).color(t.header_primary));
-            ui.label(RichText::new(trf("LVL {n}", &[("n", &3)])).size(11.0).color(t.text_muted));
-        });
+        ui.label(bold(tr("Custom Invite Link")).size(16.0).color(t.header_primary));
         ui.add_space(6.0);
         help(
             ui,
@@ -2344,15 +2314,6 @@ impl RustCord {
             "Bring others to your server easily with your own customised invite link. Anyone with the link can join and you'll need at least one text channel that is open to all server members.",
         );
         ui.add_space(10.0);
-        if !super::guild_pages::has_feature(&gs.guild, "VANITY_URL") {
-            if btn(ui, t, Btn::Primary, "Unlock with Boosting", true).clicked() {
-                acts.push(Act::Run(Box::new(move |app: &mut RustCord| {
-                    app.ctx.data_mut(|d| d.remove::<Ss>(state_id()));
-                    app.open_guild_page(g, super::guild_pages::GuildPage::Boosts);
-                })));
-            }
-            return;
-        }
         let vtag = format!("ss:vanity:{g}");
         let Some(Ok(v)) = self.api_result(&vtag) else {
             acts.push(Act::Run(Box::new(move |app: &mut RustCord| app.api_get_once(&format!("ss:vanity:{g}"), format!("/guilds/{g}/vanity-url")))));
@@ -2948,7 +2909,7 @@ impl RustCord {
                         d.bitrate = Some(kbps * 1000);
                     }
                     ui.add_space(4.0);
-                    help(ui, t, "Higher bitrates sound better but use more bandwidth for everyone in the channel. Boosting the server raises the limit.");
+                    help(ui, t, "Higher bitrates sound better but use more bandwidth for everyone in the channel.");
                 }
                 None => {
                     super::chat_placeholder::text_rows(ui, 5, t.text_normal, 1);

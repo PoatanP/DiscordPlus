@@ -273,6 +273,19 @@ const CARD_W: f32 = 478.0;
 /// The text's width (the card's, less 32 px each side).
 const TEXT_W: f32 = 414.0;
 
+/// A box's purple glow: Discord's gradient along it, showing at the top and
+/// fading towards the bottom's middle.
+fn glow_shape(ui: &Ui, rect: Rect, r: f32, from: Color32, to: Color32) {
+    super::gradient::shaded(ui.painter(), rect, r, 24, 12, |q| {
+        let x = ((q.x - rect.left()) / rect.width()).clamp(0.0, 1.0);
+        let y = ((q.y - rect.top()) / rect.height()).clamp(0.0, 1.0);
+        // (CSS: radial-gradient(100% 100% at 50% 100%, transparent 60%, black).)
+        let reach = ((x - 0.5).powi(2) + (1.0 - y).powi(2)).sqrt();
+        let mask = ((reach - 0.6) / 0.4).clamp(0.0, 1.0);
+        from.lerp_to_gamma(to, x).gamma_multiply(mask)
+    });
+}
+
 /// Discord's modal with a picture (its warning layout), measured on Discord
 /// web: a purple glow behind the header, the 288×162 picture, a 24/32
 /// semibold title and a 16/20 subtitle, centred; rows of who's there and
@@ -289,7 +302,7 @@ fn draw(ui: &mut Ui, t: &Theme, title: &str, subtitle: Option<&str>, who: &str, 
     // The glow, over the card's top edge as Discord's is: (160, 86, 242) on
     // the left to (62, 22, 137) on the right, at 30 %.
     let glow = Rect::from_min_max(head.min - vec2(1.0, 1.0), pos2(head.right() + 1.0, head.bottom()));
-    super::nitro_home::glow(ui, glow, 12.0, GLOW.0, GLOW.1);
+    glow_shape(ui, glow, 12.0, GLOW.0, GLOW.1);
     let picture = Rect::from_min_size(pos2(head.center().x - 144.0, head.top() + 44.0), vec2(288.0, 162.0));
     if ui.is_rect_visible(picture) {
         egui::Image::new(GRAPHIC).show_loading_spinner(false).paint_at(ui, picture);

@@ -25,18 +25,8 @@ pub fn reactors_line(emoji: &str, names: &[String], others: usize, burst: bool) 
     crate::i18n::trf(template, &[("emojiName", &emoji), ("a", &a), ("b", &b), ("c", &c), ("n", &n)])
 }
 
-fn upsell_id() -> egui::Id {
-    egui::Id::new("super_reaction_upsell")
-}
-
 fn both_kinds_id() -> egui::Id {
     egui::Id::new("super_reaction_both_kinds")
-}
-
-/// Open Discord's Super Reactions upsell (a Super Reaction asked for
-/// without Nitro).
-pub fn open_upsell(ctx: &egui::Context) {
-    ctx.data_mut(|d| d.insert_temp(upsell_id(), true));
 }
 
 /// Discord's "Oops!": a reaction and a Super Reaction with the same emoji.
@@ -54,8 +44,7 @@ pub fn icon() -> egui::ImageSource<'static> {
 }
 
 impl RustCord {
-    /// Super Reactions' dialogs, while open: Discord's upsell ("Get Nitro"
-    /// shows Nitro's page; RustCord buys nothing itself) and its "Oops!".
+    /// Discord's "Oops!", while open.
     pub fn super_reaction_dialogs_ui(&mut self, ctx: &egui::Context) {
         let t = self.theme.clone();
         if ctx.data(|d| d.get_temp::<bool>(both_kinds_id())).unwrap_or(false) {
@@ -64,18 +53,6 @@ impl RustCord {
             if answer.confirm || answer.cancel {
                 ctx.data_mut(|d| d.remove::<bool>(both_kinds_id()));
             }
-        }
-        if !ctx.data(|d| d.get_temp::<bool>(upsell_id())).unwrap_or(false) {
-            return;
-        }
-        let title = crate::i18n::tr("A better way to react on Discord");
-        let body = crate::i18n::tr("Hype up the chat with Super Reactions! Get unlimited Super Reactions and other cool perks with Nitro.");
-        let answer = super::button::Alert::new("super_reaction_upsell", title, super::button::Button::primary("Get Nitro")).subtitle(body).cancel("No thanks").show(ctx, &t, |_| {});
-        if answer.confirm {
-            self.open_store_page(crate::features::StorePage::Nitro);
-        }
-        if answer.confirm || answer.cancel {
-            ctx.data_mut(|d| d.remove::<bool>(upsell_id()));
         }
     }
 }

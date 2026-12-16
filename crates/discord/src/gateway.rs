@@ -548,8 +548,6 @@ mod ready_lite {
             "user", "private_channels", "users", "relationships", "read_state", "user_guild_settings", "user_settings",
             "user_settings_proto", "merged_members", "merged_presences", "presences", "sessions", "session_id",
             "resume_gateway_url", "auth_token",
-            // The account's experiment variants (what the Nitro Home shows).
-            "apex_experiments",
         ],
         nested: &[("guilds", &GUILD)],
         as_text: &[],
@@ -1203,7 +1201,7 @@ mod tests {
         assert_eq!(p.name.as_deref(), Some("READY"));
         assert_eq!(p.data["user"]["username"], "me");
         assert!(p.data.get("experiments").is_none());
-        assert_eq!(p.data["apex_experiments"]["assignments"]["1"]["1"]["assignments"][0][0], 1066661833);
+        assert!(p.data.get("apex_experiments").is_none());
         assert!(p.data.get("notification_settings").is_none());
         assert_eq!(p.data["session_id"], "abc");
         assert_eq!(p.data["read_state"]["entries"][0]["mention_count"], 2);

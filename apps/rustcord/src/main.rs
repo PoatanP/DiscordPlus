@@ -1,12 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod accounts;
-mod apex;
 mod app;
 mod cache;
 mod clipboard;
 mod i18n;
-mod quest_video;
 mod registry;
 mod rgb;
 mod rpc;
@@ -60,6 +58,7 @@ mod time_query;
 mod ui;
 mod updater;
 mod video;
+mod wallpaper;
 mod window_frame;
 mod window_place;
 

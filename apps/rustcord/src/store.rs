@@ -504,8 +504,6 @@ pub struct Store {
     pub rsvps_asked: HashSet<Id>,
     /// Bumped on every change to `events` or `event_counts`.
     pub events_version: u64,
-    /// The account's experiment variants, from READY.
-    pub apex: crate::apex::Experiments,
 }
 
 /// See [`Store::guild_voice_users`].
@@ -829,7 +827,6 @@ impl Store {
         }
         self.session_id = d["session_id"].as_str().map(str::to_string);
         let me = self.me_id();
-        self.apex = crate::apex::Experiments::from_ready(&d["apex_experiments"], me);
 
         // The compact READY lists everyone once; DMs, friends and members
         // then name them by ID.

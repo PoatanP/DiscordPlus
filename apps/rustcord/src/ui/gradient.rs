@@ -29,12 +29,6 @@ impl Line {
     }
 }
 
-/// Where `q` falls along CSS's gradient line for `rect` at `angle_deg`: 0
-/// at its start, 1 at its end (past them outside).
-pub fn along(rect: Rect, angle_deg: f32, q: Pos2) -> f32 {
-    Line::new(rect, angle_deg).at(q)
-}
-
 /// The colour at `t` on the line: each stop's colour up to it, mixed
 /// between two stops (in sRGB, like CSS).
 fn color_at(stops: &[(f32, Color32)], t: f32) -> Color32 {

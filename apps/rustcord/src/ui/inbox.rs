@@ -814,22 +814,6 @@ impl RustCord {
                     });
                     let left = out.content_size.y - out.state.offset.y - out.inner_rect.height();
                     near_end = left < if tab == Tab::Unreads { LOAD_AHEAD } else { 250.0 };
-                    // Scheduled: Discord's Nitro note under the list.
-                    if tab == Tab::Scheduled && !self.store.me.as_ref().is_some_and(|m| m.premium_type == Some(2)) {
-                        let n = self.inbox.as_ref().and_then(|ib| ib.scheduled.as_ref()).and_then(|r| r.as_ref().ok()).map_or(0, Vec::len);
-                        if n > 0 {
-                            ui.add_space(8.0);
-                            Frame::none().inner_margin(Margin::symmetric(16.0, 10.0)).show(ui, |ui| {
-                                ui.set_width(528.0);
-                                let text = if n >= 1 { crate::i18n::trf("Scheduled message limit reached. Get Nitro for {premiumMax} scheduled messages.", &[("premiumMax", &25)]) } else { crate::i18n::trf("Schedule even more messages with {nitroTierName}.", &[("nitroTierName", &"Nitro")]) };
-                                ui.horizontal(|ui| {
-                                    ui.label(RichText::new(icon::NITRO).font(icon_font(16.0)).color(Color32::from_rgb(0xff, 0x73, 0xfa)));
-                                    ui.add_space(8.0);
-                                    ui.label(RichText::new(text).size(12.0).color(t.header_primary));
-                                });
-                            });
-                        }
-                    }
                 });
         });
         // Loading as the list nears its end.

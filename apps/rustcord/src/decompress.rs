@@ -29,9 +29,7 @@ pub enum Surface {
     MediaViewer,
     Video,
     EmbedPlayer,
-    QuestVideo,
     Discover,
-    StorePage,
     Search,
     PinsOrInbox,
     GuildPage,
@@ -44,7 +42,7 @@ pub enum Surface {
 }
 
 impl Surface {
-    const ALL: [Surface; 21] = [
+    const ALL: [Surface; 19] = [
         Surface::Settings,
         Surface::ServerSettings,
         Surface::EmojiPicker,
@@ -54,9 +52,7 @@ impl Surface {
         Surface::MediaViewer,
         Surface::Video,
         Surface::EmbedPlayer,
-        Surface::QuestVideo,
         Surface::Discover,
-        Surface::StorePage,
         Surface::Search,
         Surface::PinsOrInbox,
         Surface::GuildPage,
@@ -76,7 +72,6 @@ impl Surface {
     /// worth a trim once they stop, however little the working set moved.
     const PLAYING: u32 = Surface::Video.bit()
         | Surface::EmbedPlayer.bit()
-        | Surface::QuestVideo.bit()
         | Surface::SharePicker.bit()
         | Surface::MediaViewer.bit()
         | Surface::GifPicker.bit();
@@ -97,9 +92,7 @@ impl Surface {
             Surface::MediaViewer => "media viewer",
             Surface::Video => "video",
             Surface::EmbedPlayer => "embed player",
-            Surface::QuestVideo => "quest video",
             Surface::Discover => "Discover",
-            Surface::StorePage => "store page",
             Surface::Search => "search",
             Surface::PinsOrInbox => "pins / inbox",
             Surface::GuildPage => "server page",

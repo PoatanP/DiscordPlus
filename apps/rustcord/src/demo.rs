@@ -191,29 +191,9 @@ fn demo_applications() -> Value {
     }])
 }
 
-/// Dev aid for the Nitro pages: `RUSTCORD_DEV_NITRO=2` (a Nitro
-/// subscriber) or `ru` (a payment method in Russia, where purchases are paused).
+/// Dev aid: `RUSTCORD_DEV_NITRO=2` makes you a Nitro subscriber.
 fn demo_nitro() -> Option<String> {
     crate::diagnostics::dev_var("RUSTCORD_DEV_NITRO").ok()
-}
-
-/// The Nitro pages' requests: no subscriptions or payment methods (unless
-/// `demo_nitro` says otherwise), and the plans of Nitro Basic and Nitro at
-/// Discord's US prices (Classic and Boosts have none here).
-fn billing_api(path: &str) -> Value {
-    let plan = |id: &str, interval: u8, price: u32| json!({ "id": id, "interval": interval, "interval_count": 1, "price": price, "currency": "usd" });
-    let dev = demo_nitro();
-    if path.starts_with("/users/@me/billing/subscriptions") && dev.as_deref() == Some("2") {
-        return json!([{ "id": "1", "type": 1, "status": 1, "items": [{ "id": "1", "plan_id": "511651880837840896", "quantity": 1 }] }]);
-    }
-    if path == "/users/@me/billing/payment-sources" && dev.as_deref() == Some("ru") {
-        return json!([{ "id": "1", "type": 1, "default": true, "country": "RU" }]);
-    }
-    match path.split('/').nth(4) {
-        Some("978380684370378762") => json!([plan("978380692553465866", 1, 299), plan("1024422698568122368", 2, 2999)]),
-        Some("521847234246082599") => json!([plan("511651880837840896", 1, 999), plan("511651885459963904", 2, 9999)]),
-        _ => json!([]),
-    }
 }
 
 /// The sticker popout's lookups for #stickers: `/stickers/{id}`, the server
@@ -611,30 +591,15 @@ fn ready() -> Value {
     let mut hangout = chan(C_HANGOUT, 2, "Hangout", Some(C_RUST_VOICE_CAT), 0);
     hangout["user_limit"] = json!(5);
 
-    // Dev aid: RUSTCORD_DEV_NITRO=2 makes you a Nitro subscriber, in the
-    // experiments Discord had a Nitro account in (2026-12-12).
     let mut me = user(ME);
-    let mut apex = Vec::new();
     if demo_nitro().as_deref() == Some("2") {
         me["premium_type"] = json!(2);
-        let names = [
-            "2026-03-croissant",
-            "2026-03-l-3pp",
-            "2026-03-steelseries-3p-recurring",
-            "2026-09-youtube-3p",
-            "2026-11-norbs",
-            "2026-04-quests-premium-orb-multiplier-marketing",
-            "2026-09-nitro-file-upload-rollout",
-            "2026-09-hexagon-campaign-client",
-        ];
-        apex = names.iter().map(|n| json!([crate::store::murmur3(n.as_bytes()), 1, 0, 1, 1, null])).collect();
     }
     json!({
         "v": 9,
         "user": me,
         "session_id": "demo",
         "guild_join_requests": demo_applications(),
-        "apex_experiments": { "assignments": { "1": { ME.to_string(): { "assignments": apex } } } },
         "guilds": [
             {
                 "id": G_RUST.to_string(), "name": "Rust Lounge", "icon": null, "owner_id": ME.to_string(),
@@ -1481,10 +1446,7 @@ pub async fn run(mut rx: UnboundedReceiver<Command>, em: Emitter) {
                 }
             }
             Command::FetchRequestPreviews(_) | Command::FetchApps(_) => {}
-            Command::FetchQuests | Command::EnrollQuest { .. } => {
-                em.emit(Event::Quests(Err("Quests come from Discord, so they need a real account (this is the demo).".into())));
-            }
-            Command::FetchShop => em.emit(Event::Shop(Err("The Shop comes from Discord, so it needs a real account (this is the demo).".into()))),
+
             Command::VoiceConnect { .. } | Command::VoiceDisconnect | Command::VoiceMoved(_) | Command::VoiceSelfState { .. } | Command::VoiceSuppress(_) | Command::Camera(_) | Command::SpotifyPoll { .. } | Command::VoiceUserVolume { .. } | Command::VoiceBitrate(_) | Command::GatewaySend(_) | Command::RpcUser(_) | Command::RpcActivities(_) | Command::DetectedGame(_) | Command::FetchDetectables(_) | Command::PresenceSettings(_) => {}
             Command::VoiceState { .. } => em.emit(Event::Error("Voice needs a real account (this is the demo).".into())),
             // Who reacted (the reaction tooltip).
@@ -1545,16 +1507,6 @@ pub async fn run(mut rx: UnboundedReceiver<Command>, em: Emitter) {
                         { "type": "github", "id": "9", "name": "you-dev", "visibility": 1, "verified": true },
                     ])),
                 });
-            }
-            // The Nitro pages: no subscription or payment method, and Discord's
-            // plans at its US prices.
-            Command::Api { tag, path, body: None, .. } if path.starts_with("/users/@me/billing/") || path.starts_with("/store/published-listings/skus/") => {
-                em.emit(Event::Api { tag, result: Ok(billing_api(&path)) });
-            }
-            // The Orbs the Nitro program gives a month.
-            Command::Api { tag, path, body: None, .. } if path == "/users/@me/program-rewards" => {
-                let reward = json!({ "reward_program": 0, "reward_amount": 250, "next_reward_date": "2026-12-21T00:00:00+00:00", "program_current_state": "active" });
-                em.emit(Event::Api { tag, result: Ok(if demo_nitro().as_deref() == Some("2") { json!([reward]) } else { json!([]) }) });
             }
             // Bookmarks and reminders: two of #general's messages saved, one
             // reminder due in half an hour and one overdue.

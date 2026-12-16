@@ -31,7 +31,6 @@ pub struct BadgeInfo {
     pub icon: Option<String>,
     pub big_icon: Option<String>,
     pub big_icon_animated: Option<String>,
-    pub earnable: bool,
     pub owned: bool,
     pub hidden: bool,
     pub current_tier: Option<String>,
@@ -79,7 +78,6 @@ impl BadgeInfo {
             icon: opt(v, "simple_icon_raster_url").or_else(|| opt(v, "simple_icon_url")),
             big_icon: opt(v, "complex_icon_static_url").or_else(|| opt(v, "simple_icon_url")),
             big_icon_animated: opt(v, "complex_icon_animated_url"),
-            earnable: v["is_earnable"].as_bool().unwrap_or(false),
             owned: v["owned"].as_bool().unwrap_or(false),
             hidden: v["hidden"].as_bool().unwrap_or(false),
             current_tier: opt(v, "current_tier"),
@@ -134,13 +132,8 @@ fn date(iso: &str) -> String {
     chrono::DateTime::parse_from_rfc3339(iso).map(|d| crate::dates::format(&d.with_timezone(&chrono::Local), crate::dates::Format::Date)).unwrap_or_default()
 }
 
-/// Badge ids (Discord's enum): Nitro, Server Boosting, Quests, Orbs, Gifting,
-/// the four "levelled" activity badges and Staff.
+/// Badge ids (Discord's enum): Nitro and Staff.
 const PREMIUM_TENURE: u32 = 1;
-const GUILD_BOOSTER: u32 = 12;
-const QUEST_COMPLETED: u32 = 14;
-const ORB_PROFILE: u32 = 16;
-const GIFTING: u32 = 17;
 const STAFF: u32 = 22;
 /// Badges that get Discord's blue "new" dot until you've looked at them.
 const INDICATOR_BADGES: [u32; 4] = [18, 19, 20, 21];
@@ -540,9 +533,8 @@ impl RustCord {
         let seen = seen_ids(dir.as_deref());
         let Some(win) = self.badge_window.as_mut() else { return };
         let owned: Vec<BadgeInfo> = all.as_ref().map(|a| a.iter().filter(|b| b.owned).cloned().collect()).unwrap_or_default();
-        let unlockable: Vec<BadgeInfo> = all.as_ref().map(|a| a.iter().filter(|b| !b.owned && b.earnable).cloned().collect()).unwrap_or_default();
         if win.sel.is_none() {
-            win.sel = owned.first().or(unlockable.first()).map(|b| b.id);
+            win.sel = owned.first().map(|b| b.id);
         }
         let selected = all.as_ref().and_then(|a| a.iter().find(|b| Some(b.id) == win.sel).cloned());
         if let Some(b) = &selected {
@@ -550,7 +542,7 @@ impl RustCord {
         }
         let (mut close, mut open_customize) = (ctx.input(|i| i.key_pressed(Key::Escape)), false);
         let mut pick: Option<u32> = None;
-        let mut cta: Option<u32> = None;
+        let mut cta = false;
         crate::style::backdrop(ctx, "badges_dim", Order::Foreground, 160);
         let area = egui::Area::new(egui::Id::new("badges_window")).order(Order::Tooltip).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
             let (whole, _) = ui.allocate_exact_size(vec2(680.0, 560.0), Sense::hover());
@@ -564,13 +556,13 @@ impl RustCord {
             p.vline(left.right() + 0.5, whole.y_range(), Stroke::new(1.0_f32, crate::style::rgba(143, 143, 152, 10)));
             p.rect_stroke(whole.expand(0.5), 12.5, Stroke::new(1.0_f32, super::modal_border(&t)));
 
-            // ---- left: your badges, the ones to unlock, Customise ----
+            // ---- left: your badges, Customise ----
             let x0 = left.left() + 24.0;
             let mut y = left.top() + 24.0;
             p.text(pos2(x0, y + 12.0), Align2::LEFT_CENTER, crate::i18n::tr("Your badges"), bold_font(20.0), t.header_primary);
             y += 24.0 + 8.0;
             let sub = p.layout(
-                crate::i18n::tr("Browse your badges and discover new ones you can unlock.").into(),
+                crate::i18n::tr("Browse your badges.").into(),
                 crate::style::medium(14.0),
                 subtle(&t),
                 216.0,
@@ -605,12 +597,7 @@ impl RustCord {
                     ui.put(Rect::from_min_size(pos2(x0, y), vec2(216.0, 32.0)), egui::Spinner::new());
                 }
                 Some(_) => {
-                    let bottom = grid(ui, &owned, y);
-                    if !unlockable.is_empty() {
-                        let ly = bottom + 24.0;
-                        p.text(pos2(x0, ly + 9.0), Align2::LEFT_CENTER, crate::i18n::tr("Available to unlock"), crate::style::medium(14.0), t.text_normal);
-                        grid(ui, &unlockable, ly + 18.0 + 12.0);
-                    }
+                    grid(ui, &owned, y);
                 }
             }
             // Bottom: a hairline, then the 232 × 32 button 16 px in.
@@ -701,15 +688,8 @@ impl RustCord {
                                 ui.add_space(16.0);
                             }
                             // Description and the badge's button.
-                            let label = match (b.id, b.owned) {
-                                (STAFF, _) => Some("Work with Us"),
-                                (PREMIUM_TENURE, true) => Some("Nitro Home"),
-                                (PREMIUM_TENURE, false) => Some("Get Nitro"),
-                                (GUILD_BOOSTER, true) => Some("Manage Boosts"),
-                                (GUILD_BOOSTER, false) => Some("Boost a server"),
-                                (ORB_PROFILE, _) => Some("Orbs Shop"),
-                                (QUEST_COMPLETED, _) => Some("Quests Home"),
-                                (GIFTING, _) => Some("Send Gift"),
+                            let label = match b.id {
+                                STAFF => Some("Work with Us"),
                                 _ => None,
                             };
                             let btn_w = label.map_or(0.0, |l| ui.painter().layout_no_wrap(crate::i18n::tr(l).to_string(), crate::style::medium(14.0), Color32::WHITE).size().x + 24.0);
@@ -722,7 +702,7 @@ impl RustCord {
                             if let Some(l) = label {
                                 let br = Rect::from_min_size(pos2(dr.right() - btn_w, dr.center().y - 16.0), vec2(btn_w, 32.0));
                                 if secondary_button(ui, &t, br, egui::Id::new(("badge_cta", b.id)), l).clicked() {
-                                    cta = Some(b.id);
+                                    cta = true;
                                 }
                             }
                             // The tier timeline: columns 77 wide, 4 apart, rows 88 apart.
@@ -780,18 +760,9 @@ impl RustCord {
                 (win.dirty, win.reordered) = (false, false);
             }
         }
-        if let Some(id) = cta {
+        if cta {
             self.badge_window = None;
-            match id {
-                STAFF => ctx.open_url(egui::OpenUrl::new_tab("https://discord.com/careers")),
-                GUILD_BOOSTER => {
-                    self.settings_open = true;
-                    self.settings_tab = crate::app::SettingsTab::ServerBoost;
-                }
-                ORB_PROFILE => self.open_store_page(crate::features::StorePage::Shop),
-                QUEST_COMPLETED => self.open_store_page(crate::features::StorePage::Quests),
-                _ => self.open_store_page(crate::features::StorePage::Nitro),
-            }
+            ctx.open_url(egui::OpenUrl::new_tab("https://discord.com/careers"));
             return;
         }
         if close {
@@ -800,7 +771,7 @@ impl RustCord {
     }
 
     /// Discord's "Customise your badges" card (read 2026-11-22): 360 wide on
-    /// surface-higher, 12 px corners, 16 px padding; Nitro icon + title 16/20
+    /// surface-higher, 12 px corners, 16 px padding; title 16/20
     /// semibold, the hint 12/16, then six 48 px tiles a row (28 px icons) you
     /// drag to reorder; a tile's "⋯" (on hover) opens View Badge Details /
     /// Move to Front / Move to Back / Hide Badge. Hidden ones fade to 30 % with
@@ -857,10 +828,9 @@ impl RustCord {
                     ui.set_width(328.0);
                     ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                     let (hr, _) = ui.allocate_exact_size(vec2(328.0, 20.0), Sense::hover());
-                    super::paint_icon(ui.painter(), Rect::from_min_size(pos2(hr.left(), hr.top() + 2.0), vec2(16.0, 16.0)), icon::NITRO, t.text_normal);
-                    ui.painter().text(pos2(hr.left() + 20.0, hr.center().y), Align2::LEFT_CENTER, crate::i18n::tr("Customise your badges"), bold_font(16.0), t.header_primary);
+                    ui.painter().text(hr.left_center(), Align2::LEFT_CENTER, crate::i18n::tr("Customise your badges"), bold_font(16.0), t.header_primary);
                     ui.add_space(4.0);
-                    ui.add(egui::Label::new(RichText::new(crate::i18n::tr("Drag to reorder and hide the ones that you don\u{2019}t want others to see.")).size(12.0).color(subtle(&t))).wrap());
+                    ui.add(egui::Label::new(RichText::new(crate::i18n::tr(if can_reorder { "Drag to reorder and hide the ones that you don\u{2019}t want others to see." } else { "Hide the ones that you don\u{2019}t want others to see." })).size(12.0).color(subtle(&t))).wrap());
                     ui.add_space(16.0);
                     let rows = tiles.len().div_ceil(6).max(1) as f32;
                     let (grid, _) = ui.allocate_exact_size(vec2(328.0, rows * 56.0 - 8.0), Sense::hover());
@@ -951,11 +921,10 @@ impl RustCord {
                             menu_act = Some((id, 0));
                         }
                         let movable = id != STAFF && !is_hidden && can_reorder;
-                        let needs_nitro = |r: egui::Response| if can_reorder { r } else { r.on_hover_text(crate::i18n::tr("Reordering badges needs Nitro")) };
-                        if needs_nitro(super::ctx_row(ui, &t, Some(icon::ARROW_LEFT), "Move to Front", None, false, movable)).clicked() {
+                        if can_reorder && super::ctx_row(ui, &t, Some(icon::ARROW_LEFT), "Move to Front", None, false, movable).clicked() {
                             menu_act = Some((id, 1));
                         }
-                        if needs_nitro(super::ctx_row(ui, &t, Some(icon::ARROW_RIGHT), "Move to Back", None, false, movable)).clicked() {
+                        if can_reorder && super::ctx_row(ui, &t, Some(icon::ARROW_RIGHT), "Move to Back", None, false, movable).clicked() {
                             menu_act = Some((id, 2));
                         }
                         let can_hide = !always_visible(id);

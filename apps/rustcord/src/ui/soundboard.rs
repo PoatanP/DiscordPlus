@@ -203,7 +203,11 @@ impl RustCord {
 
     /// Settings → Voice & Video → Entrance Sounds, as in Discord: pick a
     /// server (or All Servers), then see, preview, change or remove its sound.
+    /// (Only for accounts Discord lets have one.)
     pub fn entrance_sounds_setting(&mut self, ui: &mut Ui, t: &Theme) {
+        if !self.can_use_entrance_sounds() {
+            return;
+        }
         super::settings::field_label(ui, t, "Entrance Sounds");
         super::settings::note(ui, t, "Choose a Soundboard sound to automatically play whenever you join a voice channel. Right-click on a voice channel to join without playing your entrance sound.");
         ui.add_space(8.0);
@@ -238,13 +242,11 @@ impl RustCord {
             key = picked;
         }
         ui.add_space(16.0);
-        // "Choose a sound", with Nitro's wheel.
+        // "Choose a sound".
         let title = crate::i18n::tr("Choose a sound");
         let galley = ui.painter().layout_no_wrap(title.to_string(), bold_font(14.0), t.header_primary);
         let (head, _) = ui.allocate_exact_size(vec2(w, galley.size().y.max(16.0)), Sense::hover());
-        let gw = galley.size().x;
         ui.painter().galley(pos2(head.left(), head.center().y - galley.size().y / 2.0), galley, t.header_primary);
-        ui.painter().text(pos2(head.left() + gw + 4.0 + 8.0, head.center().y), Align2::CENTER_CENTER, icon::NITRO, icon_font(16.0), t.interactive_normal);
         ui.add_space(8.0);
 
         // The server's own sound, else the one for All Servers ("(All Servers)").
@@ -444,8 +446,7 @@ impl RustCord {
             _ => Vec::new(),
         };
         let call_guild = if choosing.is_some() { None } else { self.voice.as_ref().and_then(|v| v.guild) };
-        let nitro = self.store.me.as_ref().and_then(|m| m.premium_type).is_some_and(|p| p > 0);
-        let entrance_nitro = self.can_use_entrance_sounds();
+        let nitro = self.has_nitro();
         // Sections: the call's server first, then the rest by name.
         let mut guilds: Vec<(Id, String, Option<String>)> = self
             .soundboard
@@ -460,13 +461,12 @@ impl RustCord {
         // FakeNitro makes every sound available, as Vencord's does (other
         // servers' still need Nitro: Discord plays them, not RustCord).
         let all_available = self.fake_nitro().is_some();
-        // (An entrance sound can come from any server, with Nitro; Discord
-        // hides the sounds you couldn't play there.)
+        // (An entrance sound can come from any server. Sounds you can't play
+        // aren't listed.)
         let usable = |s: &Sound| match choosing {
-            Some(_) => s.available && entrance_nitro,
+            Some(_) => s.available,
             None => (s.available || all_available) && (s.guild.is_none() || s.guild == call_guild || nitro),
         };
-        let hidden = |s: &Sound| choosing.is_some() && !s.available;
         let mut all: HashMap<Id, Sound> = HashMap::new();
         for s in self.soundboard.guild_sounds.values().flatten().chain(defaults.iter()) {
             all.insert(s.id, s.clone());
@@ -503,7 +503,6 @@ impl RustCord {
             Some(_) => (Align2::RIGHT_CENTER, pos2(anchor.left() - 8.0, anchor.center().y)),
             None => (Align2::LEFT_BOTTOM, pos2(x, anchor.top() - 8.0)),
         };
-        let mut get_nitro = false;
         let area = egui::Area::new(egui::Id::new("soundboard_picker")).order(Order::Foreground).pivot(pivot).fixed_pos(pos).constrain(true).sized_off_screen(ctx).show(ctx, |ui| {
             Frame::none()
                 .fill(t.bg_floating)
@@ -553,32 +552,10 @@ impl RustCord {
                         volume_done = done;
                     }
                     ui.add_space(8.0);
-                    // Choosing an entrance sound without full Nitro: Discord's notice over the sounds.
-                    if choosing.is_some() && !entrance_nitro {
-                        let body = if nitro {
-                            "Upgrade your Nitro to automatically play a Soundboard sound whenever you join a voice channel."
-                        } else {
-                            "Choose a Soundboard sound to automatically play whenever you join a voice channel. Only with Nitro."
-                        };
-                        Frame::none().fill(overlay(0.08)).rounding(8.0).inner_margin(Margin::same(12.0)).show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            ui.horizontal(|ui| {
-                                ui.label(egui::RichText::new(icon::NITRO).font(icon_font(20.0)).color(Color32::from_rgb(0xff, 0x73, 0xfa)));
-                                ui.add_space(4.0);
-                                ui.label(egui::RichText::new(crate::i18n::tr("Drop into voice channels in style")).font(bold_font(15.0)).color(t.header_primary));
-                            });
-                            ui.add(egui::Label::new(egui::RichText::new(crate::i18n::tr(body)).size(14.0).color(t.text_normal)).wrap());
-                            ui.add_space(8.0);
-                            if super::button::Button::primary(crate::i18n::tr("Get Nitro")).show(ui, &t).clicked() {
-                                get_nitro = true;
-                            }
-                        });
-                        ui.add_space(8.0);
-                    }
                     ScrollArea::vertical().id_salt("soundboard_scroll").auto_shrink([false, false]).show(ui, |ui| {
                         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                         let mut section = |ui: &mut Ui, title: &str, icon_url: Option<String>, glyph: Option<&str>, sounds: Vec<&Sound>| {
-                            let sounds: Vec<&Sound> = sounds.into_iter().filter(|s| matches(s) && !hidden(s)).collect();
+                            let sounds: Vec<&Sound> = sounds.into_iter().filter(|s| matches(s) && usable(s)).collect();
                             if sounds.is_empty() {
                                 return;
                             }
@@ -601,15 +578,14 @@ impl RustCord {
                                 let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::hover());
                                 for (i, s) in chunk.iter().enumerate() {
                                     let r = Rect::from_min_size(pos2(row.left() + i as f32 * (w + gap), row.top()), vec2(w, 32.0));
-                                    let ok = usable(s);
                                     let resp = ui.interact(r, egui::Id::new(("sound", s.id.0, title)), Sense::click());
-                                    let resp = if ok { resp.on_hover_cursor(CursorIcon::PointingHand) } else { resp };
+                                    let resp = resp.on_hover_cursor(CursorIcon::PointingHand);
                                     // Hover by position: the preview button on top would otherwise take the
                                     // tile's hover away, hide itself, and let the click play the sound.
                                     let over = ui.rect_contains_pointer(r);
-                                    let fill = if over && ok { overlay(0.24) } else { overlay(0.12) };
+                                    let fill = if over { overlay(0.24) } else { overlay(0.12) };
                                     ui.painter().rect_filled(r, 8.0, fill);
-                                    let fg = if ok { t.header_primary } else { t.text_muted };
+                                    let fg = t.header_primary;
                                     let mut x = r.left() + 10.0;
                                     if let Some(e) = s.emoji_id {
                                         let er = Rect::from_center_size(pos2(x + 9.0, r.center().y), vec2(18.0, 18.0));
@@ -619,7 +595,7 @@ impl RustCord {
                                         let er = super::paint_text_emoji(ui, &ui.painter_at(r), pos2(x, r.center().y), e, FontId::proportional(15.0), fg);
                                         x = er.right() + 6.0;
                                     }
-                                    let preview_w = if over && ok { 26.0 } else { 0.0 };
+                                    let preview_w = if over { 26.0 } else { 0.0 };
                                     // Discord's star: on hover, and gold on a favourite.
                                     let fav = fav_ids.contains(&s.id);
                                     let star_w = if (over || fav) && can_favourite { 24.0 } else { 0.0 };
@@ -648,14 +624,7 @@ impl RustCord {
                                             previewed = true;
                                         }
                                     }
-                                    let resp = if ok {
-                                        resp.on_hover_text(&s.name)
-                                    } else if choosing.is_some() {
-                                        resp
-                                    } else {
-                                        resp.on_hover_text(crate::i18n::tr("Get Nitro to use sounds from other servers"))
-                                    };
-                                    if resp.clicked() && ok && !previewed {
+                                    if resp.on_hover_text(&s.name).clicked() && !previewed {
                                         send = Some((*s).clone());
                                     }
                                 }
@@ -668,22 +637,17 @@ impl RustCord {
                         if !frequent.is_empty() {
                             section(ui, "Frequently Used", None, Some("\u{E823}"), frequent.iter().map(|(_, s)| s).collect());
                         }
-                        // Discord web's order: the call's server first. With Nitro every
-                        // server's sounds can play, so they come next and Discord's own
-                        // last; without it Discord's come before the servers you can't
-                        // play from, which otherwise buried them.
+                        // Discord web's order: the call's server first, the other servers',
+                        // then Discord's own.
                         let sounds_of = |g: &Id| -> Vec<&Sound> { self.soundboard.guild_sounds.get(g).map(|l| l.iter().collect()).unwrap_or_default() };
                         let (here, elsewhere): (Vec<_>, Vec<_>) = guilds.iter().partition(|(g, _, _)| Some(*g) == call_guild);
                         for (g, name, icon_url) in here {
                             section(ui, name, icon_url.clone(), None, sounds_of(g));
                         }
-                        if !nitro && !defaults.is_empty() {
-                            section(ui, "Discord", None, Some(SOUNDBOARD), defaults.iter().collect());
-                        }
                         for (g, name, icon_url) in elsewhere {
                             section(ui, name, icon_url.clone(), None, sounds_of(g));
                         }
-                        if nitro && !defaults.is_empty() {
+                        if !defaults.is_empty() {
                             section(ui, "Discord", None, Some(SOUNDBOARD), defaults.iter().collect());
                         }
                         if loading {
@@ -704,11 +668,6 @@ impl RustCord {
         }
         if let Some(s) = preview {
             self.play_sound(s.id, s.volume);
-        }
-        if get_nitro {
-            self.soundboard.open = None;
-            self.open_store_page(crate::features::StorePage::Nitro);
-            return;
         }
         if let (Some(guild), Some(s)) = (choosing, &send) {
             self.set_entrance_sound(guild, Some((s.id, s.guild.unwrap_or(Id(0)))));

@@ -472,16 +472,12 @@ pub(super) fn pick_picture(ctx: &egui::Context) -> Option<Picture> {
     Some(Picture { data: data.into(), uri, animated: ext == "gif" })
 }
 
-/// A tile's heading, with Discord's Nitro mark on the ones that need it.
-fn tile_title(ui: &mut Ui, t: &Theme, title: &str, nitro: bool) {
+/// A tile's heading.
+fn tile_title(ui: &mut Ui, t: &Theme, title: &str) {
     ui.add_space(16.0);
     let g = ui.painter().layout_no_wrap(crate::i18n::tr(title).to_string(), crate::style::medium(14.0), t.header_primary);
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 18.0), Sense::hover());
-    let w = g.size().x;
     ui.painter().galley(pos2(r.left(), r.center().y - g.size().y / 2.0), g, t.header_primary);
-    if nitro {
-        super::settings::nav_icon(ui, "nitro", pos2(r.left() + w + 14.0, r.center().y), t.header_primary);
-    }
     ui.add_space(8.0);
 }
 
@@ -829,9 +825,11 @@ impl RustCord {
         let half = vec2((ui.available_width() - 8.0) / 2.0, 100.0);
         let user = &shown.profile.user;
         let server = guild.is_some();
+        // Tiles Discord wouldn't save for this account aren't shown.
+        let full = self.full_nitro();
         // (A server's nameplate isn't offered: RustCord can't tell which it wears.)
         if !server {
-            tile_title(ui, t, "Nameplate", false);
+            tile_title(ui, t, "Nameplate");
             let (r, resp) = tile(ui, vec2(ui.available_width(), 40.0), crate::i18n::tr("Change Nameplate"), false);
             super::paint_nameplate(ui, r, 8.0, user, super::Plate::MemberList, resp.hovered(), false, None);
             ui.painter().circle_filled(pos2(r.left() + 22.0, r.center().y), 12.0, overlay(0.2));
@@ -841,84 +839,83 @@ impl RustCord {
             }
         }
 
-        tile_title(ui, t, "Avatar & Decoration", server);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            let (r, resp) = tile(ui, half, crate::i18n::tr("Change Avatar"), false);
-            super::paint_avatar(ui, Rect::from_center_size(r.center(), vec2(72.0, 72.0)), Some(super::anim(&shown.avatar)), user.display_name());
-            if resp.clicked() {
-                open = Some((Tile::Avatar, r.left_bottom()));
-            }
-            let (r, resp) = tile(ui, half, crate::i18n::tr("Change Decoration"), false);
-            match &shown.decoration {
-                Some(uri) => egui::Image::new(uri.as_str()).paint_at(ui, Rect::from_center_size(r.center(), vec2(80.0, 80.0))),
-                None => plus(ui, t, r.center()),
-            }
-            if resp.clicked() {
-                open = Some((Tile::Decoration, r.left_bottom()));
-            }
-        });
-
-        tile_title(ui, t, "Display Name Style", true);
-        let (r, resp) = tile(ui, vec2(ui.available_width(), 42.0), crate::i18n::tr("Change Display Name Style"), false);
-        let name = shown.profile.guild_member.as_ref().filter(|_| server).and_then(|m| m.nick.as_deref()).unwrap_or_else(|| user.display_name());
-        super::paint_styled_name(&ui.painter_at(r.shrink(4.0)), r.center(), Align2::CENTER_CENTER, name, crate::style::medium(20.0), user, t.header_primary);
-        if resp.clicked() {
-            open = Some((Tile::NameStyle, r.left_bottom()));
+        if !server || full {
+            tile_title(ui, t, "Avatar & Decoration");
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let (r, resp) = tile(ui, half, crate::i18n::tr("Change Avatar"), false);
+                super::paint_avatar(ui, Rect::from_center_size(r.center(), vec2(72.0, 72.0)), Some(super::anim(&shown.avatar)), user.display_name());
+                if resp.clicked() {
+                    open = Some((Tile::Avatar, r.left_bottom()));
+                }
+                let (r, resp) = tile(ui, half, crate::i18n::tr("Change Decoration"), false);
+                match &shown.decoration {
+                    Some(uri) => egui::Image::new(uri.as_str()).paint_at(ui, Rect::from_center_size(r.center(), vec2(80.0, 80.0))),
+                    None => plus(ui, t, r.center()),
+                }
+                if resp.clicked() {
+                    open = Some((Tile::Decoration, r.left_bottom()));
+                }
+            });
         }
 
-        tile_title(ui, t, "Theme & Banner", true);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            let (r, resp) = tile(ui, half, crate::i18n::tr("Profile Theme"), false);
-            if let Some([a, b]) = shown.draft.theme {
-                ui.painter().rect_filled(Rect::from_min_max(r.min, pos2(r.right(), r.center().y)), egui::Rounding { nw: 8.0, ne: 8.0, sw: 0.0, se: 0.0 }, rgb(a));
-                ui.painter().rect_filled(Rect::from_min_max(pos2(r.left(), r.center().y), r.max), egui::Rounding { nw: 0.0, ne: 0.0, sw: 8.0, se: 8.0 }, rgb(b));
-            }
-            for y in [r.top() + 18.0, r.bottom() - 18.0] {
-                ui.painter().rect_stroke(Rect::from_center_size(pos2(r.center().x, y), vec2(22.0, 22.0)), 6.0, Stroke::new(2.0_f32, Color32::WHITE));
-            }
+        if full {
+            tile_title(ui, t, "Display Name Style");
+            let (r, resp) = tile(ui, vec2(ui.available_width(), 42.0), crate::i18n::tr("Change Display Name Style"), false);
+            let name = shown.profile.guild_member.as_ref().filter(|_| server).and_then(|m| m.nick.as_deref()).unwrap_or_else(|| user.display_name());
+            super::paint_styled_name(&ui.painter_at(r.shrink(4.0)), r.center(), Align2::CENTER_CENTER, name, crate::style::medium(20.0), user, t.header_primary);
             if resp.clicked() {
-                open = Some((Tile::Theme, r.left_bottom()));
+                open = Some((Tile::NameStyle, r.left_bottom()));
             }
-            let (r, resp) = tile(ui, half, crate::i18n::tr("Change Banner"), false);
-            match &shown.banner {
-                Some(uri) => super::paint_cover(ui, r, &super::anim(uri), egui::Rounding::same(8.0)),
-                None => plus(ui, t, r.center()),
-            }
-            if resp.clicked() {
-                open = Some((Tile::Banner, r.left_bottom()));
-            }
-        });
 
-        tile_title(ui, t, "Profile Effect & Frame", server);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            let (r, resp) = tile(ui, half, crate::i18n::tr("Change Effect"), false);
-            match &shown.effect_thumbnail {
-                Some(uri) => egui::Image::new(uri.as_str()).paint_at(ui, Rect::from_center_size(r.center(), vec2(56.0, 88.0))),
-                None => plus(ui, t, r.center()),
-            }
-            if resp.clicked() {
-                open = Some((Tile::Effect, r.left_bottom()));
-            }
-            // Frames are chosen on discord.com.
-            let (r, resp) = tile(ui, half, crate::i18n::tr("Change Frame"), false);
-            plus(ui, t, r.center());
-            if resp.clicked() {
-                self.open_discord(ui, "your profile frame is changed");
-            }
-        });
+            tile_title(ui, t, "Theme & Banner");
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let (r, resp) = tile(ui, half, crate::i18n::tr("Profile Theme"), false);
+                if let Some([a, b]) = shown.draft.theme {
+                    ui.painter().rect_filled(Rect::from_min_max(r.min, pos2(r.right(), r.center().y)), egui::Rounding { nw: 8.0, ne: 8.0, sw: 0.0, se: 0.0 }, rgb(a));
+                    ui.painter().rect_filled(Rect::from_min_max(pos2(r.left(), r.center().y), r.max), egui::Rounding { nw: 0.0, ne: 0.0, sw: 8.0, se: 8.0 }, rgb(b));
+                }
+                for y in [r.top() + 18.0, r.bottom() - 18.0] {
+                    ui.painter().rect_stroke(Rect::from_center_size(pos2(r.center().x, y), vec2(22.0, 22.0)), 6.0, Stroke::new(2.0_f32, Color32::WHITE));
+                }
+                if resp.clicked() {
+                    open = Some((Tile::Theme, r.left_bottom()));
+                }
+                let (r, resp) = tile(ui, half, crate::i18n::tr("Change Banner"), false);
+                match &shown.banner {
+                    Some(uri) => super::paint_cover(ui, r, &super::anim(uri), egui::Rounding::same(8.0)),
+                    None => plus(ui, t, r.center()),
+                }
+                if resp.clicked() {
+                    open = Some((Tile::Banner, r.left_bottom()));
+                }
+            });
+        }
+
+        if !server || full {
+            tile_title(ui, t, "Profile Effect & Frame");
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let (r, resp) = tile(ui, half, crate::i18n::tr("Change Effect"), false);
+                match &shown.effect_thumbnail {
+                    Some(uri) => egui::Image::new(uri.as_str()).paint_at(ui, Rect::from_center_size(r.center(), vec2(56.0, 88.0))),
+                    None => plus(ui, t, r.center()),
+                }
+                if resp.clicked() {
+                    open = Some((Tile::Effect, r.left_bottom()));
+                }
+                // Frames are chosen on discord.com.
+                let (r, resp) = tile(ui, half, crate::i18n::tr("Change Frame"), false);
+                plus(ui, t, r.center());
+                if resp.clicked() {
+                    self.open_discord(ui, "your profile frame is changed");
+                }
+            });
+        }
 
         if let Some((which, at)) = open {
-            // As in Discord: a server's profile needs Nitro throughout; your
-            // main one for the name style, theme and banner.
-            let needs_nitro = server || matches!(which, Tile::NameStyle | Tile::Theme | Tile::Banner);
-            if needs_nitro && !self.full_nitro() {
-                self.toast(crate::i18n::tr("You need Nitro to change this."), true);
-            } else {
-                self.profile_editor.picker = Some((which, at + vec2(0.0, 4.0), ui.ctx().cumulative_pass_nr()));
-            }
+            self.profile_editor.picker = Some((which, at + vec2(0.0, 4.0), ui.ctx().cumulative_pass_nr()));
         }
         false
     }
@@ -984,9 +981,9 @@ impl RustCord {
         } else {
             None
         };
-        // Moving pictures are a Nitro perk.
+        // (Discord refuses moving pictures from this account.)
         if new.as_ref().is_some_and(|p| p.animated) && !self.full_nitro() {
-            self.toast(crate::i18n::tr("You need Nitro to change this."), true);
+            self.toast(crate::i18n::tr("Discord doesn\u{2019}t take animated pictures from this account."), true);
         } else {
             // (Taking away a picture just chosen, with none saved, changes nothing.)
             let value = if new.is_none() && !saved { None } else { Some(new) };

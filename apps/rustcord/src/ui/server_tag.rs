@@ -4,7 +4,7 @@
 //! `/guilds/{id}/profile`.
 
 use super::*;
-use crate::i18n::{tr, trf};
+use crate::i18n::tr;
 use crate::style::{bold_font, medium, rgb, rgba};
 use crate::ui::tag_badges::{self, DEFAULT_BADGES, PACKS, PRESETS};
 use crate::ui::SizedOffScreen;
@@ -19,7 +19,6 @@ const SIDE_W: f32 = 288.0;
 /// Discord's help article about Server Tags.
 const LEARN_MORE: &str = "https://support.discord.com/hc/en-us/articles/31444248479639";
 
-const LOCK_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#fff" fill-rule="evenodd" d="M6 9h1V6a5 5 0 0 1 10 0v3h1a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3v-8a3 3 0 0 1 3-3Zm9-3v3H9V6a3 3 0 1 1 6 0Zm-1 8a2 2 0 0 1-1 1.73V18a1 1 0 1 1-2 0v-2.27A2 2 0 1 1 14 14Z" clip-rule="evenodd"/></svg>"##;
 const REFRESH_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#fff" d="M21 2a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-6a1 1 0 1 1 0-2h3.93A8 8 0 0 0 6.97 5.78a1 1 0 0 1-1.26-1.56A9.98 9.98 0 0 1 20 6V3a1 1 0 0 1 1-1ZM3 22a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h6a1 1 0 1 1 0 2H5.07a8 8 0 0 0 11.96 2.22 1 1 0 1 1 1.26 1.56A9.99 9.99 0 0 1 4 18v3a1 1 0 0 1-1 1Z"/></svg>"##;
 const DROPPER_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#fff" d="m15.93 3.04-1.82 1.83-.58-.58a2.74 2.74 0 0 0-3.87 0l-.78.78a.69.69 0 0 0 0 .97l9.08 9.08c.27.27.7.27.97 0l.78-.78a2.74 2.74 0 0 0 0-3.87l-.58-.58 1.83-1.82a3.55 3.55 0 0 0-5.03-5.03ZM9.58 9.85a.91.91 0 0 1 1.29 0l3.28 3.28c.35.36.35.94 0 1.3l-4.42 4.4a4.57 4.57 0 0 1-2.47 1.28 1.5 1.5 0 0 0-1 .75 2.28 2.28 0 1 1-3.12-3.12c.37-.22.68-.58.75-1 .16-.93.6-1.8 1.28-2.47l4.4-4.42Z"/></svg>"##;
 
@@ -73,8 +72,6 @@ impl TagDraft {
 /// What the page remembers that isn't the form.
 #[derive(Clone, Default)]
 pub(super) struct TagUi {
-    /// "Show all badges": the locked packs are listed.
-    pub all_badges: bool,
     /// The custom-colour pop-out is open.
     pub colors_open: bool,
     /// The name box took the keyboard once (Discord focuses it on opening).
@@ -84,18 +81,15 @@ pub(super) struct TagUi {
     hsv: [[f32; 3]; 2],
 }
 
-/// Unlocked and locked badges of a server: (kind, pack name).
-fn badge_lists(guild: &discord::model::Guild) -> (Vec<u8>, Vec<(u8, &'static str)>) {
-    let mut unlocked = DEFAULT_BADGES.to_vec();
-    let mut locked = Vec::new();
-    for (feature, name, kinds) in PACKS {
+/// The badges a server may use: everyone's, and those of the packs it has.
+fn badge_list(guild: &discord::model::Guild) -> Vec<u8> {
+    let mut badges = DEFAULT_BADGES.to_vec();
+    for (feature, _, kinds) in PACKS {
         if super::super::guild_pages::has_feature(guild, feature) {
-            unlocked.extend(kinds);
-        } else {
-            locked.extend(kinds.iter().map(|k| (*k, name)));
+            badges.extend(kinds);
         }
     }
-    (unlocked, locked)
+    badges
 }
 
 fn fade(c: Color32, a: f32) -> Color32 {
@@ -167,15 +161,6 @@ fn text_link(ui: &Ui, rects: &[Rect], id: egui::Id, color: Color32) -> bool {
 
 fn svg(ui: &Ui, uri: &'static str, src: &'static str, rect: Rect, color: Color32) {
     egui::Image::from_bytes(uri, src.as_bytes()).fit_to_exact_size(rect.size()).tint(color).paint_at(ui, rect);
-}
-
-/// A chevron in an 18px box (Discord's ChevronSmall icons).
-fn chevron(p: &Painter, c: Pos2, up: bool, color: Color32) {
-    let s = if up { -1.0 } else { 1.0 };
-    let stroke = Stroke::new(1.6_f32, color);
-    let tip = c + vec2(0.0, 2.4 * s);
-    p.line_segment([c + vec2(-4.6, -2.4 * s), tip], stroke);
-    p.line_segment([tip, c + vec2(4.6, -2.4 * s)], stroke);
 }
 
 /// One square of a picker grid. Returns its response (clickable when `live`).
@@ -314,19 +299,6 @@ impl RustCord {
         let p = ui.painter().clone();
         p.text(pos2(origin.x, origin.y + 12.0), Align2::LEFT_CENTER, tr("Server Tag"), bold_font(20.0), t.header_primary);
         let Some(gs) = self.store.guilds.get(&g) else { return };
-        // Without the Server Tag perk Discord shows the page with an
-        // "Unlock with Boosting" prompt in place of the editor.
-        if !super::super::guild_pages::has_feature(&gs.guild, "GUILD_TAGS") {
-            ui.add_space(48.0);
-            ui.add(egui::Label::new(RichText::new(tr("Create a tag that your server members can display next to their name! Anyone outside your server can view your Server Profile through the Server Tag and, if applications are enabled, they can apply to join.")).font(medium(14.0)).color(t.header_secondary)).wrap());
-            ui.add_space(16.0);
-            ui.label(RichText::new(tr("Server Tags are a Boost perk.")).font(medium(14.0)).color(t.text_normal));
-            ui.add_space(10.0);
-            if super::btn(ui, t, super::Btn::Primary, tr("Unlock with Boosting"), true).clicked() {
-                acts.push(Act::BadgePacks);
-            }
-            return;
-        }
         if st.tag.is_none() {
             ui.add_space(48.0);
             self.ss_loaded(ui, t, &tag_profile(g), &format!("/guilds/{g}/profile"), acts);
@@ -337,7 +309,7 @@ impl RustCord {
         let me = self.store.me.as_ref();
         let wearing = me.and_then(|m| m.primary_guild.as_ref().or(m.clan.as_ref())).is_some_and(|pg| pg.identity_guild_id == Some(g) && pg.identity_enabled == Some(true));
         let my_name = me.map(|u| self.store.members.get(&(g, u.id)).and_then(|m| m.nick.clone()).unwrap_or_else(|| u.display_name().to_string())).unwrap_or_default();
-        let (unlocked, locked) = badge_lists(&gs.guild);
+        let unlocked = badge_list(&gs.guild);
         let adopting = self.api_busy("set_server_tag");
 
         let Ss { tag, tag_ui, .. } = st;
@@ -501,81 +473,6 @@ impl RustCord {
             }
         }
         y += grid_height(unlocked.len());
-        if !locked.is_empty() && !tag_ui.all_badges {
-            // A faded row of what's locked, and "Show all badges" over it.
-            y += 8.0;
-            let rowp = pos2(x0, y);
-            for (i, (k, _)) in locked.iter().take(5).enumerate() {
-                let r = grid_cell(rowp, i);
-                tile(ui, &fp, t, r, egui::Id::new(("ss_tag_locked_preview", *k)), false, false, on);
-                tag_badges::paint(&fp, Rect::from_center_size(r.center(), vec2(32.0, 32.0)), *k, None, None, 0.08);
-            }
-            // Discord: transparent at 10% to the page colour at 90% of a 96px
-            // band whose lower 64px show.
-            let band = Rect::from_min_size(rowp, vec2(GRID_W, TILE));
-            let bg = t.bg_primary;
-            let mut mesh = egui::Mesh::default();
-            let stops = [(0.0, 0.29), (54.4, 1.0), (TILE + 1.0, 1.0)];
-            for (dy, a) in stops {
-                let c = fade(bg, a * alpha);
-                mesh.colored_vertex(pos2(band.left(), band.top() + dy), c);
-                mesh.colored_vertex(pos2(band.right(), band.top() + dy), c);
-            }
-            mesh.add_triangle(0, 1, 2);
-            mesh.add_triangle(1, 2, 3);
-            mesh.add_triangle(2, 3, 4);
-            mesh.add_triangle(3, 4, 5);
-            p.add(egui::Shape::mesh(mesh));
-            let label = tr("Show all badges");
-            let w = text_w(&fp, label, bold_font(14.0));
-            let lx = band.center().x - (w + 4.0 + 18.0) / 2.0;
-            let line = Rect::from_min_size(pos2(lx, band.top() + 22.0), vec2(w + 22.0, 18.0));
-            fp.text(line.left_center(), Align2::LEFT_CENTER, label, bold_font(14.0), subtle);
-            chevron(&fp, pos2(line.right() - 9.0, line.center().y), false, subtle);
-            if on && ui.interact(band, egui::Id::new("ss_tag_show_all"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                tag_ui.all_badges = true;
-            }
-            y += TILE;
-        } else if !locked.is_empty() {
-            y += 8.0;
-            let lgrid = pos2(x0, y);
-            for (i, (k, pack)) in locked.iter().enumerate() {
-                let r = grid_cell(lgrid, i);
-                let resp = tile(ui, &fp, t, r, egui::Id::new(("ss_tag_locked", *k)), false, on, on);
-                let hot = on && resp.hovered();
-                tag_badges::paint(&fp, Rect::from_center_size(r.center(), vec2(32.0, 32.0)), *k, None, None, if hot { 0.08 } else { 0.2 });
-                if hot {
-                    svg(ui, "bytes://ss-tag-lock.svg", LOCK_SVG, Rect::from_center_size(r.center(), vec2(24.0, 24.0)), subtle);
-                }
-                if resp.on_hover_text(trf("Unlock with the ‘{pack}’", &[("pack", &tr(pack))])).clicked() {
-                    acts.push(Act::BadgePacks);
-                }
-            }
-            y += grid_height(locked.len()) + 8.0;
-            // "Stand out with exclusive badges" [Unlock with Boosting]
-            let up = Rect::from_min_size(pos2(x0, y), vec2(GRID_W, 62.0));
-            fp.rect_stroke(up.shrink(0.5), 8.0, Stroke::new(1.0_f32, t.border_subtle));
-            let pitch = wrapped(ui, &[(tr("Stand out with exclusive badges"), t.text_normal)], FontId::proportional(14.0), 18.0, 150.5);
-            fp.galley(pos2(up.left() + 13.0, up.center().y - rows_h(&pitch, 18.0) / 2.0), pitch, t.text_normal);
-            let b = Rect::from_min_size(pos2(up.right() - 13.0 - 171.5, up.center().y - 16.0), vec2(171.5, 32.0));
-            let b_resp = ui.interact(b, egui::Id::new("ss_tag_unlock"), if on { Sense::click() } else { Sense::hover() });
-            fp.rect_filled(b, 8.0, if on && b_resp.hovered() { Color32::from_gray(225) } else { Color32::WHITE });
-            fp.text(pos2(b.left() + 20.0, b.center().y), Align2::CENTER_CENTER, icon::BOOST, icon_font(16.0), Color32::BLACK);
-            fp.text(pos2(b.left() + 32.0, b.center().y), Align2::LEFT_CENTER, tr("Unlock with Boosting"), medium(14.0), Color32::BLACK);
-            if on && b_resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                acts.push(Act::BadgePacks);
-            }
-            y += 62.0 + 8.0;
-            let label = tr("Hide locked badges");
-            let w = text_w(&fp, label, bold_font(14.0));
-            let line = Rect::from_min_size(pos2(x0 + (GRID_W - (w + 22.0)) / 2.0, y), vec2(w + 22.0, 18.0));
-            fp.text(line.left_center(), Align2::LEFT_CENTER, label, bold_font(14.0), subtle);
-            chevron(&fp, pos2(line.right() - 9.0, line.center().y), true, subtle);
-            if on && ui.interact(line.expand(4.0), egui::Id::new("ss_tag_hide_locked"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                tag_ui.all_badges = false;
-            }
-            y += 18.0;
-        }
         y += 40.0;
 
         // Choose Colour
@@ -770,14 +667,10 @@ mod tests {
     }
 
     #[test]
-    fn packs_a_server_lacks_are_locked() {
+    fn packs_a_server_lacks_are_left_out() {
         let mut g = discord::model::Guild::default();
         g.features = Some(vec!["GUILD_TAGS".into(), "GUILD_TAGS_BADGE_PACK_FLEX".into()]);
-        let (unlocked, locked) = badge_lists(&g);
-        assert_eq!(unlocked, [6, 0, 7, 8, 1, 2, 4, 5, 9, 3, 26, 27, 28, 29, 30]);
-        assert_eq!(locked.len(), 15);
-        assert_eq!(locked[0], (21, "Pet Badge Pack"));
-        assert_eq!(locked[14], (40, "Creepy Crawlies Badge Pack"));
+        assert_eq!(badge_list(&g), [6, 0, 7, 8, 1, 2, 4, 5, 9, 3, 26, 27, 28, 29, 30]);
         assert_eq!(grid_height(15), 208.0);
         assert_eq!(grid_height(0), 0.0);
     }

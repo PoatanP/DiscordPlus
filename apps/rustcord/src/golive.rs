@@ -420,7 +420,7 @@ impl RustCord {
 
     /// The Nitro tier the Go Live qualities are judged by: Nitro's while
     /// FakeNitro's stream quality bypass is on, so every resolution and
-    /// frame rate can be picked (and Discord's Nitro strip goes). Only the
+    /// frame rate can be picked. Only the
     /// picture changes: Discord still sets the bitrate (REMB).
     fn stream_premium(&self) -> u8 {
         if self.fake_nitro().is_some_and(|o| o.stream_quality) {
@@ -1471,10 +1471,8 @@ impl RustCord {
     /// and Entire Screen tabs over a still of each (clicking one goes live),
     /// and along the bottom what the stream will be ("Gaming", "Smoother video
     /// • 720p • 30fps") beside ⚙ Options: Stream Mode, Custom's Screen
-    /// Resolution and Frame Rate, and Mute stream audio. Without Nitro,
-    /// Discord's "Stream in HD resolution with Nitro" strip runs underneath.
-    /// Qualities the account and server can't use are greyed out, and hovering
-    /// one says what unlocks it.
+    /// Resolution and Frame Rate, and Mute stream audio. Qualities the account
+    /// and server can't use aren't listed.
     pub fn share_picker_ui(&mut self, ctx: &egui::Context) {
         let t = self.theme.clone();
         let (premium, tier) = (self.stream_premium(), self.voice_guild_tier());
@@ -1508,15 +1506,13 @@ impl RustCord {
         // Escape closes the Options menu first, then the window.
         let mut close = ctx.input(|i| i.key_pressed(egui::Key::Escape)) && pk.options.take().is_none();
         let mut go: Option<voice::ScreenSource> = None;
-        let mut get_nitro = false;
         let mut gear = Rect::NOTHING;
         close |= crate::style::backdrop(ctx, "share_picker_dim", Order::Foreground, 160).clicked() && now > pk.opened + 1;
         let medium = crate::style::medium;
         // Discord's "xl" modal: 960 wide, and inside it the window's height less 80, at most 720.
         let width = (screen.width() - 48.0).min(960.0).floor();
         let height = (screen.height() - 80.0).min(720.0).floor();
-        let ribbon = premium != 2;
-        let footer_height = if ribbon { 112.0 } else { 56.0 };
+        let footer_height = 56.0;
         let content_height = (height - 70.0 - footer_height).max(120.0);
         let quality = preset_quality(preset, premium, tier, custom);
         egui::Area::new(egui::Id::new("share_picker")).order(Order::Foreground).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
@@ -1663,27 +1659,11 @@ impl RustCord {
                         text.galley(pos2(x, y - g.size().y / 2.0), g, t.text_muted);
                         x += w;
                     }
-                    if ribbon {
-                        // Discord's Nitro strip: what Nitro adds here, and "Get Nitro".
-                        let strip = Rect::from_min_size(pos2(row.left(), row.bottom() + 16.0), vec2(row.width(), 40.0));
-                        paint_nitro_strip(&p, strip);
-                        p.text(pos2(strip.left() + 22.0, strip.center().y), Align2::CENTER_CENTER, crate::style::icon::LOCK, icon_font(12.0), Color32::WHITE);
-                        p.text(pos2(strip.left() + 32.0, strip.center().y), Align2::LEFT_CENTER, crate::i18n::tr("Stream in HD resolution with Nitro"), FontId::proportional(12.0), Color32::WHITE);
-                        let g = p.layout_no_wrap(crate::i18n::tr("Get Nitro").into(), bold_font(14.0), NITRO_PURPLE);
-                        let size = vec2(g.size().x + 44.0, 28.0);
-                        let button = Rect::from_min_size(pos2(strip.right() - 6.0 - size.x, strip.center().y - size.y / 2.0), size);
-                        let resp = ui.interact(button, egui::Id::new("share_get_nitro"), Sense::click());
-                        p.rect_filled(button, 8.0, if resp.hovered() { Color32::from_gray(232) } else { Color32::WHITE });
-                        p.text(pos2(button.left() + 20.0, button.center().y), Align2::CENTER_CENTER, crate::style::icon::NITRO, icon_font(16.0), NITRO_PURPLE);
-                        p.galley(pos2(button.left() + 32.0, button.center().y - g.size().y / 2.0), g, NITRO_PURPLE);
-                        get_nitro = resp.on_hover_cursor(CursorIcon::PointingHand).clicked();
-                    }
                 });
         });
         // The Options menu, above the gear; Custom's Screen Resolution and Frame
         // Rate open beside it on hover, as in Discord.
         if let Some((opened, mut sub)) = pk.options {
-            let needs = |height: u32, fps: u32| (!stream_quality_allowed(premium, tier, height, fps)).then(|| stream_quality_needs(height));
             let menu = egui::Area::new(egui::Id::new("share_options_menu"))
                 .order(Order::Foreground)
                 .pivot(Align2::RIGHT_BOTTOM)
@@ -1717,7 +1697,7 @@ impl RustCord {
                         ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
                         menu_heading(ui, &t, crate::i18n::tr("Stream Mode"));
                         for (value, detail) in modes {
-                            let resp = menu_radio(ui, &t, crate::i18n::tr(preset_name(value)), detail.as_deref(), preset == value, false, None);
+                            let resp = menu_radio(ui, &t, crate::i18n::tr(preset_name(value)), detail.as_deref(), preset == value);
                             if resp.hovered() {
                                 sub = None;
                             }
@@ -1778,17 +1758,15 @@ impl RustCord {
                         ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
                         match which {
                             OptionsSub::Resolution => {
-                                for height in [720u32, 1080, 1440, 0] {
-                                    let lock = needs(height, custom.fps);
-                                    if menu_radio(ui, &t, &resolution_label(height), None, custom.max_height == height, height != 720, lock).clicked() && lock.is_none() {
+                                for height in [720u32, 1080, 1440, 0].into_iter().filter(|h| stream_quality_allowed(premium, tier, *h, custom.fps)) {
+                                    if menu_radio(ui, &t, &resolution_label(height), None, custom.max_height == height).clicked() {
                                         custom.max_height = height;
                                     }
                                 }
                             }
                             OptionsSub::FrameRate => {
-                                for fps in [15u32, 30, 60] {
-                                    let lock = needs(custom.max_height, fps);
-                                    if menu_radio(ui, &t, &format!("{fps}fps"), None, custom.fps == fps, fps == 60, lock).clicked() && lock.is_none() {
+                                for fps in [15u32, 30, 60].into_iter().filter(|f| stream_quality_allowed(premium, tier, custom.max_height, *f)) {
+                                    if menu_radio(ui, &t, &format!("{fps}fps"), None, custom.fps == fps).clicked() {
                                         custom.fps = fps;
                                     }
                                 }
@@ -1816,10 +1794,7 @@ impl RustCord {
             (prefs.stream_preset, prefs.stream_resolution, prefs.stream_fps, prefs.mute_stream_audio) = chosen;
             self.voice_ui.changed();
         }
-        if get_nitro {
-            self.share_picker = None;
-            self.open_store_page(crate::features::StorePage::Nitro);
-        } else if let Some(source) = go {
+        if let Some(source) = go {
             self.share_picker = None;
             let quality = preset_quality(preset, premium, tier, custom);
             self.share_source(source, quality, !mute);
@@ -1903,40 +1878,11 @@ fn paint_window_icon(p: &egui::Painter, rect: Rect, color: Color32, hole: Color3
     }
 }
 
-/// Discord's Nitro strip: a rounded bar in its purple → pink gradient.
-fn paint_nitro_strip(p: &egui::Painter, rect: Rect) {
-    const STOPS: [Color32; 3] = [Color32::from_rgb(133, 71, 198), Color32::from_rgb(184, 69, 193), Color32::from_rgb(171, 93, 138)];
-    let color = |x: f32| {
-        let f = ((x - rect.left()) / rect.width().max(1.0)).clamp(0.0, 1.0) * 2.0;
-        if f <= 1.0 {
-            STOPS[0].lerp_to_gamma(STOPS[1], f)
-        } else {
-            STOPS[1].lerp_to_gamma(STOPS[2], f - 1.0)
-        }
-    };
-    let mut outline = Vec::new();
-    egui::epaint::tessellator::path::rounded_rectangle(&mut outline, rect, Rounding::same(8.0));
-    let mut mesh = egui::Mesh::default();
-    mesh.colored_vertex(rect.center(), color(rect.center().x));
-    for at in &outline {
-        mesh.colored_vertex(*at, color(at.x));
-    }
-    let n = outline.len() as u32;
-    for i in 0..n {
-        mesh.add_triangle(0, 1 + i, 1 + (i + 1) % n);
-    }
-    p.add(egui::Shape::mesh(mesh));
-}
-
 /// The Options menu's widths.
 const OPTIONS_MENU_WIDTH: f32 = 220.0;
 const OPTIONS_SUB_WIDTH: f32 = 150.0;
 /// Stream Audio's submenu: room for applications' names.
 const OPTIONS_APPS_WIDTH: f32 = 240.0;
-/// Discord's boosting pink: its Nitro wheel beside the qualities Nitro adds.
-const NITRO_PINK: Color32 = Color32::from_rgb(0xff, 0x73, 0xfa);
-/// The purple of Discord's "Get Nitro" button.
-const NITRO_PURPLE: Color32 = Color32::from_rgb(133, 71, 198);
 
 /// A menu group's name ("Stream Mode").
 fn menu_heading(ui: &mut Ui, t: &Theme, text: &str) {
@@ -1946,40 +1892,28 @@ fn menu_heading(ui: &mut Ui, t: &Theme, text: &str) {
 }
 
 /// A menu row with Discord's radio on the right: a second line under the
-/// label when `detail` is given, the Nitro wheel after the label when `nitro`,
-/// and greyed out with the reason on hover when `needs` says what unlocks it.
-fn menu_radio(ui: &mut Ui, t: &Theme, label: &str, detail: Option<&str>, on: bool, nitro: bool, needs: Option<&str>) -> egui::Response {
-    let sense = if needs.is_some() { Sense::hover() } else { Sense::click() };
-    let (row, resp) = ui.allocate_exact_size(vec2(ui.available_width(), if detail.is_some() { 52.0 } else { 36.0 }), sense);
+/// label when `detail` is given.
+fn menu_radio(ui: &mut Ui, t: &Theme, label: &str, detail: Option<&str>, on: bool) -> egui::Response {
+    let (row, resp) = ui.allocate_exact_size(vec2(ui.available_width(), if detail.is_some() { 52.0 } else { 36.0 }), Sense::click());
     let p = ui.painter();
-    let lit = needs.is_none() && resp.hovered();
-    if lit {
+    if resp.hovered() {
         p.rect_filled(row, 4.0, overlay(0.16));
     }
-    let fade = if needs.is_some() { 0.4 } else { 1.0 };
-    let fg = (if lit || on { t.header_primary } else { t.text_normal }).gamma_multiply(fade);
+    let fg = if resp.hovered() || on { t.header_primary } else { t.text_normal };
     let y = if detail.is_some() { row.top() + 17.0 } else { row.center().y };
     let text = p.with_clip_rect(row.with_max_x(row.right() - 34.0).intersect(p.clip_rect()));
-    let g = text.layout_no_wrap(label.to_owned(), crate::style::medium(14.0), fg);
-    let after = row.left() + 8.0 + g.size().x;
-    text.galley(pos2(row.left() + 8.0, y - g.size().y / 2.0), g, fg);
-    if nitro {
-        text.text(pos2(after + 11.0, y), Align2::CENTER_CENTER, crate::style::icon::NITRO, icon_font(14.0), NITRO_PINK.gamma_multiply(fade));
-    }
+    text.text(pos2(row.left() + 8.0, y), Align2::LEFT_CENTER, label, crate::style::medium(14.0), fg);
     if let Some(detail) = detail {
-        text.text(pos2(row.left() + 8.0, row.top() + 35.0), Align2::LEFT_CENTER, detail, FontId::proportional(12.0), t.text_muted.gamma_multiply(fade));
+        text.text(pos2(row.left() + 8.0, row.top() + 35.0), Align2::LEFT_CENTER, detail, FontId::proportional(12.0), t.text_muted);
     }
     let c = pos2(row.right() - 18.0, row.center().y);
     if on {
-        p.circle_filled(c, 9.0, t.accent.gamma_multiply(fade));
-        p.circle_filled(c, 3.5, Color32::WHITE.gamma_multiply(fade));
+        p.circle_filled(c, 9.0, t.accent);
+        p.circle_filled(c, 3.5, Color32::WHITE);
     } else {
-        p.circle_stroke(c, 8.25, Stroke::new(1.5_f32, t.interactive_normal.gamma_multiply(fade)));
+        p.circle_stroke(c, 8.25, Stroke::new(1.5_f32, t.interactive_normal));
     }
-    match needs {
-        Some(needs) => resp.on_hover_cursor(CursorIcon::NotAllowed).on_hover_text(crate::i18n::tr(needs)),
-        None => resp.on_hover_cursor(CursorIcon::PointingHand),
-    }
+    resp.on_hover_cursor(CursorIcon::PointingHand)
 }
 
 /// A menu row with Discord's checkbox on the right.
@@ -2128,15 +2062,6 @@ pub(crate) fn stream_quality_allowed(premium_type: u8, guild_tier: Option<u8>, h
         0 => premium_type == 2 || fps <= 5,
         1080 | 1440 => mid || level(2),
         _ => fps <= 30 || mid || level(1),
-    }
-}
-
-/// What unlocks a quality `stream_quality_allowed` refused.
-fn stream_quality_needs(height: u32) -> &'static str {
-    match height {
-        0 => "Streaming at Source resolution needs Nitro.",
-        1080 | 1440 => "Streaming above 720p needs Nitro, or a server boosted to Level 2.",
-        _ => "Streaming at 60 FPS needs Nitro, or a server boosted to Level 1.",
     }
 }
 

@@ -425,18 +425,14 @@ impl RustCord {
 
 // ---- sticker popout ----------------------------------------------------------
 
-/// What Discord's sticker popout says about a server's sticker (its web app,
-/// 2026-11-23), by: Nitro, joined the server, this server, server is public.
-fn sticker_source_text(nitro: bool, joined: bool, here: bool, public: bool) -> &'static str {
-    match (nitro, joined, here, public) {
-        (true, true, true, _) => crate::i18n::tr("This sticker is from this server. You can use it everywhere."),
-        (true, true, false, _) => crate::i18n::tr("This sticker is from one of your servers. Type its name in the chat bar to use it."),
-        (true, false, _, true) => crate::i18n::tr("Want to use this sticker everywhere? Join the server."),
-        (true, false, _, false) => crate::i18n::tr("This sticker is from a server that is either invite-only or unavailable."),
-        (false, true, true, _) => crate::i18n::tr("This sticker is from this server. Get Nitro to use it everywhere."),
-        (false, true, false, _) => crate::i18n::tr("This sticker is from one of your servers. Get Nitro to use it everywhere."),
-        (false, false, _, true) => crate::i18n::tr("Want to use this sticker everywhere? Get Nitro and join the server."),
-        (false, false, _, false) => crate::i18n::tr("This sticker is from a server that is either invite-only or unavailable. Learn more about using custom stickers."),
+/// What the sticker popout says about a server's sticker, by: joined the
+/// server, this server, server is public.
+fn sticker_source_text(joined: bool, here: bool, public: bool) -> &'static str {
+    match (joined, here, public) {
+        (true, true, _) => crate::i18n::tr("This sticker is from this server."),
+        (true, false, _) => crate::i18n::tr("This sticker is from one of your servers."),
+        (false, _, true) => crate::i18n::tr("This sticker is from a public server."),
+        (false, _, false) => crate::i18n::tr("This sticker is from a server that is either invite-only or unavailable."),
     }
 }
 
@@ -483,8 +479,6 @@ impl RustCord {
         let t = self.theme.clone();
         let id = item.id;
         let here_guild = self.store.channels.get(&channel).and_then(|c| c.guild_id);
-        // Discord's canUseCustomStickersEverywhere: Nitro (not Basic).
-        let nitro = self.store.me.as_ref().and_then(|u| u.premium_type) == Some(2);
         // "Play sticker animations": 0 always, 1 on hover (a popout counts as
         // hovering, Discord's isInteracting), 2 never.
         let anim = super::sticker_animation();
@@ -529,7 +523,7 @@ impl RustCord {
         const W: f32 = 288.0;
         const PAD: f32 = 16.0;
         const INNER: f32 = W - 2.0 * PAD;
-        let (mut view_pack, mut get_nitro, mut go_guild, mut toggle_more, mut preview_guild) = (false, false, None, false, None);
+        let (mut view_pack, mut go_guild, mut toggle_more, mut preview_guild) = (false, None, false, None);
         // Discord's 48 px row: the sticker, then its name over a line of text
         // (FakeNitro's notice after it, as Vencord adds it).
         let header = |ui: &mut Ui, text: &str| {
@@ -547,13 +541,10 @@ impl RustCord {
             });
         };
         // Discord's small (32 px) full-width button.
-        let button = |ui: &mut Ui, label: &str, fill: Option<(Color32, Color32)>| {
+        let button = |ui: &mut Ui, label: &str| {
             let (r, _) = ui.allocate_exact_size(vec2(INNER, 32.0), Sense::hover());
             let b = ui.interact(r, ui.id().with(("sticker_popout_btn", label)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-            match fill {
-                Some((normal, hover)) => ui.painter().rect_filled(r, 8.0, if b.hovered() { hover } else { normal }),
-                None => ui.painter().rect(r, 8.0, crate::style::overlay(if b.hovered() { 0.16 } else { 0.12 }), Stroke::new(1.0_f32, crate::style::rgba(143, 143, 152, 10))),
-            };
+            ui.painter().rect(r, 8.0, crate::style::overlay(if b.hovered() { 0.16 } else { 0.12 }), Stroke::new(1.0_f32, crate::style::rgba(143, 143, 152, 10)));
             ui.painter().text(r.center(), Align2::CENTER_CENTER, label, crate::style::medium(14.0), Color32::WHITE);
             b.clicked()
         };
@@ -575,7 +566,7 @@ impl RustCord {
                         StickerKind::Unavailable => {
                             Frame::none().inner_margin(PAD).show(ui, |ui| {
                                 ui.set_width(INNER);
-                                header(ui, sticker_source_text(false, false, false, false));
+                                header(ui, sticker_source_text(false, false, false));
                             });
                         }
                         StickerKind::Pack(pack) => {
@@ -609,7 +600,7 @@ impl RustCord {
                                 }
                                 if pack.is_some() {
                                     ui.add_space(8.0);
-                                    view_pack = button(ui, crate::i18n::tr("View More Stickers"), None);
+                                    view_pack = button(ui, crate::i18n::tr("View More Stickers"));
                                 }
                             });
                         }
@@ -617,11 +608,7 @@ impl RustCord {
                             let here = here_guild == Some(*guild);
                             Frame::none().inner_margin(PAD).show(ui, |ui| {
                                 ui.set_width(INNER);
-                                header(ui, sticker_source_text(nitro, *joined, here, public.is_some()));
-                                if !nitro && (*joined || public.is_some()) {
-                                    ui.add_space(16.0);
-                                    get_nitro = button(ui, crate::i18n::tr("Get Nitro"), Some((Color32::from_rgb(0xa3, 0x5b, 0xdb), Color32::from_rgb(0x8f, 0x4a, 0xc9))));
-                                }
+                                header(ui, sticker_source_text(*joined, here, public.is_some()));
                             });
                             // The server, on the darker strip.
                             let card = match (public, &mine) {
@@ -736,10 +723,6 @@ impl RustCord {
             if let Some((ch, r)) = self.compose.composer_rect {
                 self.toggle_expression(ch, crate::features::ExpressionTab::Stickers, r.right_top());
             }
-        }
-        if get_nitro {
-            close = true;
-            self.open_store_page(crate::features::StorePage::Nitro);
         }
         if let Some(g) = go_guild {
             close = true;

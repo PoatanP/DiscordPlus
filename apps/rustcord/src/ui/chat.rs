@@ -25,7 +25,6 @@ pub enum WelcomeStep {
     Personalize,
     Message,
     AddApp,
-    Boost,
 }
 
 /// Whether a server has apps yet, for "Add your first app" (asked once).
@@ -1269,8 +1268,6 @@ impl RustCord {
     }
 
     pub fn chat_ui(&mut self, ui: &mut Ui) {
-        super::nitro_home::let_go_unless_shown(ui.ctx());
-        super::nitro_subscriber::let_go_unless_shown(ui.ctx());
         // A thread RustCord had to fetch before opening it.
         match self.api_take("open-thread") {
             Some(Ok(v)) => {
@@ -1290,12 +1287,6 @@ impl RustCord {
         if self.current_guild.is_none() && (self.friends_open || self.current_channel.is_none()) {
             if self.requests_open {
                 self.message_requests_ui(ui);
-            } else if let Some(page) = self.store_page {
-                match page {
-                    crate::features::StorePage::Nitro => self.nitro_ui(ui),
-                    crate::features::StorePage::Shop => self.shop_ui(ui),
-                    crate::features::StorePage::Quests => self.quests_ui(ui),
-                }
             } else {
                 self.friends_ui(ui);
             }
@@ -1953,7 +1944,6 @@ impl RustCord {
                 WelcomeStep::Personalize => self.open_server_settings(g),
                 WelcomeStep::Message => self.compose.focus_composer = true,
                 WelcomeStep::AddApp => self.open_app_directory(Some(g)),
-                WelcomeStep::Boost => self.open_guild_page(g, super::guild_pages::GuildPage::Boosts),
             },
             UiAction::Wave(ch) => {
                 let tag = format!("greet:{ch}");
@@ -1985,9 +1975,9 @@ impl RustCord {
                     self.select_channel(Some(ch));
                 }
             }
-            // A Super Reaction needs Nitro: without, Discord's upsell.
-            UiAction::React { burst: true, .. } if !self.has_nitro() => super::super_reactions::open_upsell(&self.ctx),
             UiAction::React { channel, msg, emoji, burst, location } => {
+                // (An account that can't super react adds a plain one.)
+                let burst = burst && self.has_nitro();
                 let name = emoji.name.clone().filter(|_| emoji.id.is_none());
                 if self.toggle_reaction(channel, msg, emoji, burst, location) {
                     if let Some(name) = name {
@@ -2437,10 +2427,6 @@ impl RustCord {
                     }
                 };
                 steps.push((WelcomeStep::AddApp, "https://discord.com/assets/261f952bf028fa34.svg", "Add your first app", apps));
-            }
-            if self.store.has_perm(g, discord::model::permissions::ADMINISTRATOR) {
-                let boosted = guild.premium_subscription_count.unwrap_or(0) > 0;
-                steps.push((WelcomeStep::Boost, "https://cdn.discordapp.com/assets/content/bc3217e772906510d881b75ebefea754b9c3ba903ddf6f994e46e5c5a85770a3.svg", "Unlock perks for everyone with Boosts", boosted));
             }
         }
         let lead = if old {
@@ -5631,7 +5617,7 @@ impl RustCord {
 
         let has_uploads = self.uploads.get(&ch).is_some_and(|u| !u.is_empty());
         let (mut plus, mut emoji_at, mut upload_action, mut gif_at) = (None, None, None, None);
-        let (mut gift, mut sticker_at) = (false, None);
+        let mut sticker_at = None;
         // The GIF / sticker / emoji buttons (clicks there toggle the picker).
         let mut expr_buttons = Rect::NOTHING;
         let mut typed_colon: Option<usize> = None;
@@ -5686,9 +5672,9 @@ impl RustCord {
                     }
                     ui.add_space(16.0);
 
-                    // Gift, GIF, sticker, emoji and Apps sit on the right: 32 px
+                    // GIF, sticker, emoji and Apps sit on the right: 32 px
                     // buttons 8 px apart, 12 px from the edge.
-                    let buttons = if condensed { 3.0 } else { 5.0 } + if self.prefs.send_button { 1.0 } else { 0.0 };
+                    let buttons = if condensed { 2.0 } else { 4.0 } + if self.prefs.send_button { 1.0 } else { 0.0 };
                     let w = (ui.available_width() - (buttons * 40.0 + 12.0)).max(60.0);
                     // Emoji show as pictures while you type, like Discord: the
                     // layouter leaves a gap for each and the images go on top.
@@ -5826,15 +5812,9 @@ impl RustCord {
                         (r, b.on_hover_cursor(egui::CursorIcon::PointingHand))
                     };
 
-                    // Gift button: a gift box (opens Nitro gifting).
-                    let (r, b) = button(ui, true);
-                    let c = if b.hovered() { t.interactive_hover } else { t.interactive_normal };
-                    super::compose_tools::paint_gift(ui.painter(), r.center(), c);
-                    gift = b.on_hover_text(crate::i18n::tr("Send a gift")).clicked();
-
                     if !condensed {
                         // GIF button: Discord's outlined "GIF" glyph.
-                        let (r, b) = button(ui, false);
+                        let (r, b) = button(ui, true);
                         expr_buttons = expr_buttons.union(r);
                         let open = self.expression_open(ch, crate::features::ExpressionTab::Gifs);
                         let c = if b.hovered() || open { t.interactive_hover } else { t.interactive_normal };
@@ -5855,7 +5835,7 @@ impl RustCord {
                     }
 
                     // Emoji button.
-                    let (r, b) = button(ui, false);
+                    let (r, b) = button(ui, condensed);
                     expr_buttons = expr_buttons.union(r);
                     let open = self.expression_open(ch, crate::features::ExpressionTab::Emoji);
                     let c = if b.hovered() || open { t.interactive_hover } else { t.interactive_normal };
@@ -5985,9 +5965,6 @@ impl RustCord {
         if let Some(r) = plus {
             self.toggle_plus_menu(ch, r);
         }
-        if gift {
-            self.open_store_page(crate::features::StorePage::Nitro);
-        }
         // GIF / sticker / emoji: one expression picker over the composer's
         // right edge, on that tab (again on the open tab closes it).
         self.compose.expression_buttons = Some(expr_buttons);
@@ -6043,7 +6020,6 @@ impl RustCord {
             || self.shortcuts_open
             || self.server_settings_is_open()
             || self.full_profile.is_some()
-            || self.quest_video.is_some()
             || self.compose.poll.is_some()
             || self.compose.upload_edit.is_some()
             || self.compose.remove_attachment.is_some()

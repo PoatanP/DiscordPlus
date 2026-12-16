@@ -71,7 +71,6 @@ pub enum GuildAct {
     CreateEvent,
     ActiveThreads,
     AppDirectory,
-    Boost,
     SecurityActions,
     ReportRaid,
     Move(GuildMove),
@@ -157,7 +156,7 @@ pub const SETTINGS_PAGES: [(&str, &str); 19] = [
     ("PROFILE", "Server Profile"),
     ("TAG", "Server Tag"),
     ("ENGAGEMENT", "Engagement"),
-    ("BOOST_PERKS", "Boost Perks"),
+    ("BOOST_PERKS", "Banner & Invites"),
     ("EMOJI", "Emoji"),
     ("STICKERS", "Stickers"),
     ("SOUNDBOARD", "Soundboard"),
@@ -538,7 +537,6 @@ impl RustCord {
             GuildAct::CreateEvent => self.open_events(g, true),
             GuildAct::ActiveThreads => self.guild_dialog = Some(GuildDialog::ActiveThreads { guild: g }),
             GuildAct::AppDirectory => self.open_app_directory(Some(g)),
-            GuildAct::Boost => self.open_guild_page(g, super::guild_pages::GuildPage::Boosts),
             GuildAct::SecurityActions => {
                 self.api(&tag_guild(g), Method::GET, format!("/guilds/{g}"), None);
                 self.guild_dialog = Some(GuildDialog::Security { guild: g, invites: None, dms: None, hours: 2 });

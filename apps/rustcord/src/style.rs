@@ -563,15 +563,6 @@ impl Theme {
         self
     }
 
-    /// A text or icon colour of Discord's (a status green, a warning yellow)
-    /// tinted the way a client theme tints its text.
-    pub fn tint_text(&self, c: Color32) -> Color32 {
-        match self.text_mix {
-            Some((to, k)) => c.lerp_to_gamma(to, k),
-            None => c,
-        }
-    }
-
     /// Accessibility → Saturation: the interface's colours pulled toward
     /// grey (`amount` 1 = as they are, 0 = no colour). Pictures, role colours
     /// and other people's content are left alone, as in Discord.
@@ -876,6 +867,14 @@ pub fn use_theme_fonts(ctx: &egui::Context, asked: &rencord::theme::Fonts) {
     });
     if let Err(e) = spawned {
         log::warn!("theme: couldn't look for the theme's font: {e}");
+    }
+}
+
+/// A font file was added: the next [`use_theme_fonts`] looks again, even for
+/// the same family (it may have gained its bold or italic).
+pub fn look_for_fonts_again() {
+    if let Some(state) = theme_font().as_mut() {
+        state.asked = Default::default();
     }
 }
 
@@ -1789,7 +1788,6 @@ pub mod icon {
     pub const THREAD: &str = "\u{F1005}";
     /// Discord's header "Threads" button (spools of thread).
     pub const THREADS: &str = "\u{F1018}";
-    pub const GIFT: &str = "\u{F1008}";
     pub const GIF: &str = "\u{F1009}";
     pub const STICKER: &str = "\u{F100A}";
     pub const BOOST: &str = "\u{F100B}";
@@ -1805,7 +1803,6 @@ pub mod icon {
     /// Discord's BadgeIcon (a rosette), OrbsIcon, UserCircleIcon (filled) and
     /// ChevronSmallRightIcon.
     pub const BADGE: &str = "\u{F1019}";
-    pub const ORBS: &str = "\u{F101A}";
     pub const USER_CIRCLE_FILLED: &str = "\u{F101B}";
     pub const CHEVRON_SMALL_RIGHT: &str = "\u{F101C}";
     pub const CHEVRON_SMALL_LEFT: &str = "\u{F1035}";
@@ -1941,8 +1938,6 @@ pub mod icon {
     /// Filled star (Discord's Favourites).
     pub const STAR: &str = "\u{E735}";
     pub const NITRO: &str = "\u{E945}";
-    pub const SHOP: &str = "\u{E7BF}";
-    pub const QUESTS: &str = "\u{F1007}";
     pub const PLAY: &str = "\u{E768}";
     pub const PAUSE: &str = "\u{E769}";
     pub const MUTE: &str = "\u{E74F}";

@@ -1071,9 +1071,8 @@ impl RustCord {
         }
     }
 
-    /// Favorites is full, or a save failed: Discord's dialogs. Without
-    /// Nitro, how far Nitro goes (Discord's upsell, without its purchase
-    /// button), with "Manage Favorites" to open them.
+    /// Favorites is full, or a save failed: Discord's dialogs, with "Manage
+    /// Favorites" to make room.
     fn favorites_limit_ui(&mut self, ctx: &egui::Context) {
         let t = self.theme.clone();
         if self.favorites_failed {
@@ -1086,17 +1085,11 @@ impl RustCord {
             return;
         }
         let Some(limit) = self.favorites_limit else { return };
-        let answer = if limit >= MAX_FAVORITES {
-            let body = crate::i18n::trf("You cannot have more than {count} favourites.", &[("count", &MAX_FAVORITES)]);
-            super::button::Alert::new("favorites_limit", crate::i18n::tr("Oh no!"), super::button::Button::primary("Okay")).subtitle(&body).order(egui::Order::Tooltip).show(ctx, &t, |_| {})
-        } else {
-            let body = crate::i18n::trf("Free Favourites are limited to {count}. Get Nitro to add up to {maxCount} channels and DMs.", &[("count", &limit), ("maxCount", &MAX_FAVORITES)]);
-            let answer = super::button::Alert::new("favorites_limit", crate::i18n::tr("Need more Favourites?"), super::button::Button::primary("Manage Favourites")).subtitle(&body).cancel("Close").order(egui::Order::Tooltip).show(ctx, &t, |_| {});
-            if answer.confirm {
-                self.select_guild(Some(FAVORITES));
-            }
-            answer
-        };
+        let body = crate::i18n::trf("You cannot have more than {count} favourites.", &[("count", &limit)]);
+        let answer = super::button::Alert::new("favorites_limit", crate::i18n::tr("Oh no!"), super::button::Button::primary("Manage Favourites")).subtitle(&body).cancel("Close").order(egui::Order::Tooltip).show(ctx, &t, |_| {});
+        if answer.confirm {
+            self.select_guild(Some(FAVORITES));
+        }
         if answer.confirm || answer.cancel {
             self.favorites_limit = None;
         }

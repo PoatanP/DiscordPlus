@@ -1696,7 +1696,7 @@ impl RustCord {
                             // Discord: 12 px, then rows exactly 34 px apart.
                             ui.add_space(12.0);
                             ui.spacing_mut().item_spacing.y = 0.0;
-                            // Banner, Boost Goal, Events / Server Shop / Members / Server Boosts.
+                            // Banner, Events / Members.
                             self.guild_list_header(ui, g, &t, banner.as_deref());
                             self.guild_channels(ui, g, &t)
                         }
@@ -1995,7 +1995,7 @@ impl RustCord {
             }
         }
         let can_manage = self.store.has_perm(gid, discord::model::permissions::MANAGE_CHANNELS);
-        // While Members / Server Boosts / Server Shop shows, no channel is selected.
+        // While Members shows, no channel is selected.
         let page_open = self.guild_page_active();
         let can_invite = self.store.has_perm(gid, discord::model::permissions::CREATE_INSTANT_INVITE);
         let (mut invite, mut edit, mut create_in) = (None, None, None);
@@ -2395,7 +2395,7 @@ impl RustCord {
         self.channel_drag_ui(ui, gid, &targets, t);
         self.member_drag_ui(ui, gid, &voice_targets, t);
         if let Some(id) = select {
-            // Picking a channel leaves Members / Server Boosts / Server Shop.
+            // Picking a channel leaves Members.
             self.guild_pages.open = None;
             self.select_channel(Some(id));
         }
@@ -2422,7 +2422,7 @@ impl RustCord {
         let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), super::dense(40.0)), Sense::click());
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
         let inner = rect.shrink2(vec2(8.0, 1.0));
-        let sel = self.friends_open && !self.requests_open && self.store_page.is_none();
+        let sel = self.friends_open && !self.requests_open;
         if sel || resp.hovered() {
             ui.painter().rect_filled(inner, 8.0, if sel { t.bg_selected } else { t.bg_hover });
         }
@@ -2433,50 +2433,28 @@ impl RustCord {
         if resp.clicked() {
             self.friends_open = true;
             self.requests_open = false;
-            self.store_page = None;
             self.current_channel = None;
             // Home (and the next start) comes back to Friends, as in Discord.
             self.last_channel.remove(&None);
         }
-        // Message Requests, Nitro, Shop and Quests: in-app pages. (Discord
-        // calls Nitro "Nitro Home" for those who have it, not Basic.)
-        use crate::features::StorePage;
-        let requests = self.pending_message_request_badge();
-        let nitro = if self.has_tier2() { "Nitro Home" } else { "Nitro" };
-        let mut open: Option<Option<StorePage>> = None;
-        for (glyph, label, page, badge) in [
-            (icon::MAIL, crate::i18n::tr("Message Requests"), None, requests),
-            (icon::NITRO, crate::i18n::tr(nitro), Some(StorePage::Nitro), 0),
-            (icon::SHOP, crate::i18n::tr("Shop"), Some(StorePage::Shop), 0),
-            (icon::QUESTS, crate::i18n::tr("Quests"), Some(StorePage::Quests), 0),
-        ] {
-            let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), super::dense(40.0)), Sense::click());
-            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-            let inner = rect.shrink2(vec2(8.0, 1.0));
-            let selected = self.friends_open
-                && match page {
-                    None => self.requests_open,
-                    Some(p) => !self.requests_open && self.store_page == Some(p),
-                };
-            if selected || resp.hovered() {
-                ui.painter().rect_filled(inner, 8.0, if selected { t.bg_selected } else { t.bg_hover });
-            }
-            let fg = if selected { t.text_normal } else if resp.hovered() { t.interactive_hover } else { t.text_muted };
-            ui.painter().text(pos2(inner.left() + 18.0, inner.center().y), Align2::CENTER_CENTER, glyph, icon_font(20.0), fg);
-            // Discord cuts the label with "…" before the badge (room for "99+") or the row's end.
-            let font = crate::style::medium(16.0);
-            let end = if badge > 0 { inner.right() - 44.0 } else { inner.right() - 8.0 };
-            let label = super::elide_text_emoji(ui, label, &font, end - (inner.left() + 40.0));
-            ui.painter().text(pos2(inner.left() + 40.0, inner.center().y), Align2::LEFT_CENTER, label, font, fg);
-            mention_badge(ui, pos2(inner.right() - 24.0, inner.center().y), badge);
-            if resp.clicked() {
-                open = Some(page);
-            }
+        let badge = self.pending_message_request_badge();
+        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), super::dense(40.0)), Sense::click());
+        let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+        let inner = rect.shrink2(vec2(8.0, 1.0));
+        let selected = self.friends_open && self.requests_open;
+        if selected || resp.hovered() {
+            ui.painter().rect_filled(inner, 8.0, if selected { t.bg_selected } else { t.bg_hover });
         }
-        match open {
-            Some(None) => self.open_message_requests(),
-            Some(Some(p)) => self.open_store_page(p),
-            None => {}
+        let fg = if selected { t.text_normal } else if resp.hovered() { t.interactive_hover } else { t.text_muted };
+        ui.painter().text(pos2(inner.left() + 18.0, inner.center().y), Align2::CENTER_CENTER, icon::MAIL, icon_font(20.0), fg);
+        // Discord cuts the label with "…" before the badge (room for "99+") or the row's end.
+        let font = crate::style::medium(16.0);
+        let end = if badge > 0 { inner.right() - 44.0 } else { inner.right() - 8.0 };
+        let label = super::elide_text_emoji(ui, crate::i18n::tr("Message Requests"), &font, end - (inner.left() + 40.0));
+        ui.painter().text(pos2(inner.left() + 40.0, inner.center().y), Align2::LEFT_CENTER, label, font, fg);
+        mention_badge(ui, pos2(inner.right() - 24.0, inner.center().y), badge);
+        if resp.clicked() {
+            self.open_message_requests();
         }
 
         // Divider 12 px under the pages, then "Direct Messages" (14 px medium).
@@ -2703,7 +2681,6 @@ impl RustCord {
         if was_open {
             self.friends_open = true;
             self.requests_open = false;
-            self.store_page = None;
             self.current_channel = None;
         }
         // A closed DM isn't where Home goes back to.

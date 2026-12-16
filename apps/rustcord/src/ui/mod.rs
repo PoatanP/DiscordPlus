@@ -20,7 +20,6 @@ pub mod follow;
 pub mod voice_status;
 pub mod guild_pages;
 mod onboarding;
-pub mod boosts;
 pub mod button;
 pub mod interactions;
 mod login;
@@ -59,10 +58,6 @@ pub mod inbox;
 pub use guild_badge::GuildBadge;
 pub mod tag_adopt;
 mod settings;
-pub(crate) mod nitro;
-mod nitro_home;
-mod nitro_settings;
-mod nitro_subscriber;
 mod gradient;
 mod settings_icons;
 mod shortcuts;
@@ -70,6 +65,7 @@ mod brand_icons;
 mod sidebar;
 mod typing_fx;
 pub mod ui_theme;
+pub mod customize;
 mod dock;
 pub mod voice_menu;
 pub mod voice_warning;
@@ -79,7 +75,6 @@ pub mod soundboard;
 pub mod badges;
 pub mod invite;
 pub mod invite_card;
-mod store;
 pub mod switch_accounts;
 pub mod moderation;
 pub mod guild_menu;
@@ -146,15 +141,8 @@ impl RustCord {
                 // A server without an icon gets its acronym tile, as in Discord.
                 Some(g) => self.store.guilds.get(&g).map(|gs| (gs.guild.icon_url(32).or_else(|| Some(format!("acronym:{}", acronym(&gs.guild.name)))), gs.guild.name.clone())),
                 None if self.friends_open || self.current_channel.is_none() => {
-                    use crate::features::StorePage;
                     // Discord: the page's own icon before its name.
-                    let (glyph, title) = match (self.requests_open, self.store_page) {
-                        (true, _) => (icon::MAIL, "Message Requests"),
-                        (_, Some(StorePage::Nitro)) => (icon::NITRO, "Nitro"),
-                        (_, Some(StorePage::Shop)) => (icon::SHOP, "Shop"),
-                        (_, Some(StorePage::Quests)) => (icon::QUESTS, "Quests"),
-                        _ => (icon::FRIENDS, "Friends"),
-                    };
+                    let (glyph, title) = if self.requests_open { (icon::MAIL, "Message Requests") } else { (icon::FRIENDS, "Friends") };
                     Some((Some(format!("glyph:{glyph}")), crate::i18n::tr(title).into()))
                 }
                 // Discord: every DM and group DM is titled "Direct Messages",
@@ -469,7 +457,7 @@ impl RustCord {
         };
         self.perf.add("sidebar", start);
         let start = std::time::Instant::now();
-        // Members / Server Boosts / Server Shop replace the chat.
+        // Members replaces the chat.
         let guild_page = self.guild_page_active() && application.is_none();
         // (The member list and the DM profile sit under the chat header, as in
         // Discord: see `chat_side_panel`.)
@@ -599,7 +587,6 @@ impl RustCord {
         self.watching_fullscreen_ui(ctx);
         self.camera_fullscreen_ui(ctx);
         self.server_settings_ui(ctx);
-        self.quest_video_ui(ctx);
         self.account_menu_ui(ctx);
         self.manage_accounts_ui(ctx);
         self.custom_status_dialog_ui(ctx);
@@ -1131,25 +1118,6 @@ fn side_surface(ctx: &egui::Context, ui: &Ui, t: &crate::style::Theme) {
 /// backdrop (its overlays are laid on top as usual): 60 % by default.
 fn glass_gradient(t: &crate::style::Theme) -> f32 {
     1.0 - t.glass_clear * 0.8
-}
-
-/// Under a client theme, paint the gradient under `rect` with the theme's
-/// overlay colour at `strength` (0-1): Discord's --background-gradient-lowest
-/// / -lower surfaces, which no [`Surface`] names. False without a client theme.
-pub fn paint_theme_overlay(ctx: &egui::Context, painter: &egui::Painter, rect: Rect, rounding: f32, strength: f32, t: &crate::style::Theme) -> bool {
-    if t.gradient.is_none() && t.glass {
-        painter.rect_filled(rect, rounding, glass_color(t, Surface::Chat));
-        return true;
-    }
-    let c = t.overlays.color;
-    let overlay = crate::style::rgba(c.r(), c.g(), c.b(), (strength.clamp(0.0, 1.0) * 255.0).round() as u8);
-    match theme_overlay_shapes(ctx, rect, rounding, overlay, t) {
-        Some(shapes) => {
-            painter.extend(shapes);
-            true
-        }
-        None => false,
-    }
 }
 
 /// The theme's gradient under `rect` with `overlay` laid over it.

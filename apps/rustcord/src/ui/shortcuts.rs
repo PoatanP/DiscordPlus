@@ -424,7 +424,7 @@ impl RustCord {
 
     /// Whether Home's Friends page is what's open.
     fn on_friends(&self) -> bool {
-        self.current_guild.is_none() && self.current_channel.is_none() && !self.requests_open && self.store_page.is_none()
+        self.current_guild.is_none() && self.current_channel.is_none() && !self.requests_open
     }
 
     /// Opens a channel of `place` for the navigation keys, or Home's Friends
@@ -436,7 +436,6 @@ impl RustCord {
         if channel.is_none() {
             self.friends_open = true;
             self.requests_open = false;
-            self.store_page = None;
             // Home (and the next start) comes back to Friends, as in Discord.
             self.last_channel.remove(&None);
         }
@@ -599,7 +598,7 @@ impl RustCord {
         }
         let home = self.current_guild.is_none() && (self.friends_open || self.current_channel.is_none());
         if home {
-            if !self.requests_open && self.store_page.is_none() && self.friends_tab != crate::features::FriendsTab::AddFriend {
+            if !self.requests_open && self.friends_tab != crate::features::FriendsTab::AddFriend {
                 ctx.memory_mut(|m| m.request_focus(egui::Id::new("friends_search_edit")));
             }
         } else if self.current_channel.is_some() && !self.guild_page_active() && !self.showing_call_view() {

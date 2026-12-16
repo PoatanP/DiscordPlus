@@ -53,11 +53,6 @@ pub enum SettingsTab {
     DataPrivacy,
     Messaging,
     Notifications,
-    Nitro,
-    ServerBoost,
-    Subscriptions,
-    GiftInventory,
-    Billing,
     VoiceVideo,
     Appearance,
     Accessibility,
@@ -71,6 +66,7 @@ pub enum SettingsTab {
     Experimental,
     Plugins,
     Themes,
+    Customize,
     About,
 }
 
@@ -135,6 +131,8 @@ pub struct ThemeExtra {
     pub wallpaper: Option<String>,
     pub wallpaper_texture: Option<egui::TextureHandle>,
     pub wallpaper_error: Option<String>,
+    /// Yours (Settings → Customize) is read, and played, by this.
+    pub wallpaper_player: Option<crate::wallpaper::Player>,
     /// The themes folder's files (None: to be read again), and when the
     /// Themes page was last drawn and whether RustCord had the focus then:
     /// opening the page, or coming back from the folder, reads it again.
@@ -322,8 +320,7 @@ pub struct RustCord {
     pub rail_drag: Option<RailDrag>,
     /// Middle-click autoscroll (see ui/autoscroll.rs).
     pub autoscroll: crate::ui::autoscroll::Autoscroll,
-    /// Server pages from the channel list header (Members, Server Boosts,
-    /// Server Shop) and the Events popup.
+    /// The Members page from the channel list header, and the Events popup.
     pub guild_pages: crate::ui::guild_pages::GuildPages,
     /// Text to send once a newly opened DM channel arrives.
     pub pending_dm: Option<(Id, String)>,
@@ -510,9 +507,6 @@ pub struct RustCord {
     /// Answers to `api()` calls by tag, and the tags still in flight.
     pub api_results: HashMap<String, Result<Value, String>>,
     pub api_pending: HashSet<String>,
-    /// Tags asked for again with `api_refresh`: a failed answer leaves the
-    /// one on screen.
-    pub api_refreshing: HashSet<String>,
     pub profile_requested: HashSet<(Id, Option<Id>)>,
     /// User panel mic / headphone buttons.
     pub self_mute: bool,
@@ -577,22 +571,6 @@ pub struct RustCord {
     pub requests_spam: bool,
     /// The request opened in the panel on the right of Message Requests.
     pub request_preview: Option<Id>,
-    /// Home → Nitro Home / Shop / Quests page showing (instead of Friends).
-    pub store_page: Option<crate::features::StorePage>,
-    pub quests: Option<Result<discord::commerce::QuestList, String>>,
-    /// Orbs balance (Quests' currency).
-    pub orbs: Option<u64>,
-    /// Quests page: "Claimed Quests" tab instead of "All Quests".
-    pub quests_claimed_tab: bool,
-    pub shop: Option<Result<discord::commerce::Shop, String>>,
-    /// Your subscriptions, as `ui::nitro` last loaded them (Nitro Home,
-    /// and whether custom emoji are yours to use).
-    pub nitro: Option<Result<Vec<discord::commerce::Subscription>, String>>,
-    /// When RustCord last had Discord look for perks it hasn't granted yet
-    /// (see `ui::nitro`).
-    pub nitro_perk_sync: Option<std::time::Instant>,
-    /// A video quest playing in the in-app player.
-    pub quest_video: Option<crate::quest_video::QuestVideo>,
     /// The voice channel you are in (or joining).
     pub voice: Option<crate::voice_call::VoiceSession>,
     /// DM / group DM calls Discord told RustCord about (CALL_CREATE / CALL_UPDATE), by channel.
@@ -1030,7 +1008,6 @@ impl RustCord {
             gif_trending: None,
             api_results: HashMap::new(),
             api_pending: HashSet::new(),
-            api_refreshing: HashSet::new(),
             profile_requested: HashSet::new(),
             self_mute,
             self_deaf,
@@ -1063,14 +1040,6 @@ impl RustCord {
             requests_open: false,
             requests_spam: false,
             request_preview: None,
-            store_page: None,
-            quests: None,
-            orbs: None,
-            quests_claimed_tab: false,
-            shop: None,
-            nitro: None,
-            nitro_perk_sync: None,
-            quest_video: None,
             voice: None,
             calls: Default::default(),
             ring_when_connected: None,
@@ -1689,13 +1658,12 @@ impl RustCord {
         self.pending_dm = None;
         self.pending_dm_call = None;
         self.hover_prefetch = None;
-        // Players stop: the inline video, a provider's player, a quest video.
+        // Players stop: the inline video, a provider's player.
         self.video_player = None;
         self.video_channel = None;
         self.embed_view = None;
         self.embed_request = None;
         self.pending_place = None;
-        self.quest_video = None;
     }
 
     /// Drop everything fetched for the session (fetched again as needed).
@@ -1707,7 +1675,6 @@ impl RustCord {
         self.api_results.clear();
         self.clear_onboarding();
         self.api_pending.clear();
-        self.api_refreshing.clear();
         self.apps.clear();
         self.apps_requested.clear();
         self.member_windows.clear();
@@ -1717,11 +1684,6 @@ impl RustCord {
         self.calls.clear();
         self.dismissed_calls.clear();
         self.gif_trending = None;
-        self.quests = None;
-        self.shop = None;
-        self.nitro = None;
-        self.nitro_perk_sync = None;
-        self.orbs = None;
     }
 
     /// Log out the running account: the session is ended at Discord, and its
@@ -2162,18 +2124,6 @@ impl RustCord {
                     g.results = Some(result);
                 }
             }
-            Event::Quests(result) => match result {
-                Ok((list, orbs)) => {
-                    self.quests = Some(Ok(list));
-                    if orbs.is_some() {
-                        self.orbs = orbs;
-                    }
-                }
-                // Keep what RustCord had if a refresh fails.
-                Err(e) if !matches!(self.quests, Some(Ok(_))) => self.quests = Some(Err(e)),
-                Err(e) => log::warn!("quests: {e}"),
-            },
-            Event::Shop(result) => self.shop = Some(result),
             Event::Voice(gen, e) => self.on_voice_event(gen, e),
             Event::Camera(result) => self.on_camera(result),
             Event::CameraFeeds(feeds) => self.camera.set_feeds(feeds, &self.voice_ui.prefs.disabled_videos),
@@ -2244,22 +2194,12 @@ impl RustCord {
                 if !self.api_pending.remove(&tag) && tag.starts_with("ss:audit") {
                     return;
                 }
-                // A refresh that failed leaves what was shown on screen.
-                if self.api_refreshing.remove(&tag) && self.api_results.get(&tag).is_some_and(Result::is_ok) {
-                    if let Err(e) = &result {
-                        log::warn!("{tag}: {e}");
-                        return;
-                    }
-                }
                 // "@game" search answers stay with the search.
                 if let Some(words) = tag.strip_prefix(crate::ui::game_mentions::TAG) {
                     let hits = self.compose.games.answer(words, result);
                     let found: Vec<discord::model::GameMention> = hits.into_iter().map(|h| discord::model::GameMention { id: h.id, name: h.name, icon: h.icon }).collect();
                     self.store.learn_games(&found);
                     return;
-                }
-                if tag == crate::ui::nitro::SUBSCRIPTIONS {
-                    self.nitro = Some(result.clone().and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string())));
                 }
                 let settings = tag == "us:settings";
                 if settings {
@@ -3004,7 +2944,6 @@ impl RustCord {
                 self.last_channel.insert(here, c);
             }
             self.friends_open = false;
-            self.store_page = None;
             self.pins = None;
             self.subscribe_members(c);
         }
@@ -3087,7 +3026,6 @@ impl RustCord {
                 self.search = None;
                 self.friends_open = true;
                 self.requests_open = false;
-                self.store_page = None;
             }
         }
     }
@@ -3155,11 +3093,9 @@ impl RustCord {
             let found_guild = exact.or_else(|| self.store.guilds.values().find(|g| g.guild.name.to_lowercase().contains(part)));
             if let Some(g) = found_guild.map(|g| (g.guild.id, g.channels.clone())) {
                 self.select_guild(Some(g.0));
-                // "!boosts" / "!members" / "!shop": open that page.
+                // "!members": open that page.
                 let page = match channel {
-                    Some("!boosts") => Some(crate::ui::guild_pages::GuildPage::Boosts),
                     Some("!members") => Some(crate::ui::guild_pages::GuildPage::Members),
-                    Some("!shop") => Some(crate::ui::guild_pages::GuildPage::Shop),
                     _ => None,
                 };
                 if let Some(page) = page {
@@ -3341,16 +3277,6 @@ impl RustCord {
                 self.open_message_requests();
                 return;
             }
-            "quests" | "shop" | "nitro" | "quest-video" => {
-                use crate::features::StorePage;
-                self.current_guild = None;
-                self.open_store_page(match dev.as_str() {
-                    "quests" | "quest-video" => StorePage::Quests,
-                    "shop" => StorePage::Shop,
-                    _ => StorePage::Nitro,
-                });
-                return;
-            }
             "add-friend" | "pending" | "friend-menu" => {
                 self.current_guild = None;
                 self.select_channel(None);
@@ -3387,15 +3313,11 @@ impl RustCord {
                     "settings-about" => SettingsTab::About,
                     "settings-messaging" => SettingsTab::Messaging,
                     "settings-privacy" => SettingsTab::DataPrivacy,
-                    "settings-nitro" => SettingsTab::Nitro,
-                    "settings-boost" => SettingsTab::ServerBoost,
-                    "settings-subscriptions" => SettingsTab::Subscriptions,
-                    "settings-gifts" => SettingsTab::GiftInventory,
-                    "settings-billing" => SettingsTab::Billing,
                     "settings-activity" => SettingsTab::ActivityPrivacy,
                     "settings-games" => SettingsTab::RegisteredGames,
                     "settings-appearance" => SettingsTab::Appearance,
                     "settings-themes" => SettingsTab::Themes,
+                    "settings-customize" => SettingsTab::Customize,
                     "settings-plugins" => SettingsTab::Plugins,
                     "settings-process" => SettingsTab::ProcessViewer,
                     "settings-experimental" => SettingsTab::Experimental,
@@ -3788,9 +3710,7 @@ impl RustCord {
             (S::MediaViewer, self.viewer.is_some()),
             (S::Video, self.video_player.as_ref().is_some_and(|p| !p.is_suspended())),
             (S::EmbedPlayer, self.embed_view.as_ref().is_some_and(|v| v.playing.is_some())),
-            (S::QuestVideo, self.quest_video.is_some()),
             (S::Discover, self.discover.is_some()),
-            (S::StorePage, self.store_page.is_some()),
             (S::Search, self.search.is_some()),
             (S::PinsOrInbox, self.pins.is_some() || self.inbox.is_some()),
             (S::GuildPage, self.guild_pages.open.is_some()),
@@ -3890,15 +3810,6 @@ impl RustCord {
         self.api_results.remove(tag);
         self.api_pending.insert(tag.to_string());
         self.backend.send(Command::Account { tag: tag.to_string(), method, path: path.into(), body, mfa });
-    }
-
-    /// GET `path` under `tag` again, keeping the answer RustCord has on
-    /// screen until the new one comes (and if the new one fails).
-    pub fn api_refresh(&mut self, tag: &str, path: impl Into<String>) {
-        if self.api_pending.insert(tag.to_string()) {
-            self.api_refreshing.insert(tag.to_string());
-            self.backend.send(Command::Api { tag: tag.to_string(), method: reqwest::Method::GET, path: path.into(), body: None });
-        }
     }
 
     /// GET `path` under `tag` unless it's loaded or loading already.
@@ -4589,12 +4500,31 @@ impl RustCord {
         if extra.wallpaper == wanted {
             return;
         }
-        extra.wallpaper_texture = None;
         extra.wallpaper_error = None;
-        if let Some(url) = &wanted {
-            self.backend.send(Command::FetchWallpaper(url.clone()));
+        extra.wallpaper_player = None;
+        match wanted.as_deref().map(|w| (w, w.strip_prefix(crate::ui::customize::LOCAL))) {
+            // (Yours: the one before stays until it's ready.)
+            Some((_, Some(picked))) => extra.wallpaper_player = Some(crate::wallpaper::Player::start(&self.ctx, picked)),
+            Some((url, None)) => {
+                extra.wallpaper_texture = None;
+                self.backend.send(Command::FetchWallpaper(url.into()));
+            }
+            None => extra.wallpaper_texture = None,
         }
         self.theme_extra.wallpaper = wanted;
+    }
+
+    /// The next frame of your own wallpaper, which moves only while RustCord
+    /// is in front and on screen.
+    fn wallpaper_tick(&mut self, ctx: &egui::Context) {
+        let Some(player) = &self.theme_extra.wallpaper_player else { return };
+        let minimized = ctx.input(|i| i.viewport().minimized == Some(true));
+        player.pause(!crate::rgb::moves(crate::ui::animating(), minimized, self.window_hidden));
+        match (player.take(), &mut self.theme_extra.wallpaper_texture) {
+            (None, _) => {}
+            (Some(Ok(frame)), Some(texture)) => texture.set(frame, egui::TextureOptions::LINEAR),
+            (Some(result), _) => self.wallpaper_fetched(self.theme_extra.wallpaper.clone().unwrap_or_default(), result),
+        }
     }
 
     pub(crate) fn wallpaper_fetched(&mut self, url: String, result: Result<egui::ColorImage, String>) {
@@ -4610,6 +4540,8 @@ impl RustCord {
             Err(e) => {
                 log::info!("theme: wallpaper not shown: {e}");
                 self.theme_extra.wallpaper_error = Some(e);
+                self.theme_extra.wallpaper_texture = None;
+                self.apply_theme();
             }
         }
     }
@@ -4645,7 +4577,11 @@ impl RustCord {
             self.theme = Theme::from_palette(&base, &report.palette);
             self.theme_report = Some(report);
         }
-        self.sync_wallpaper(self.theme_report.as_ref().and_then(|r| r.wallpaper.clone()));
+        // Your own accent and wallpaper (Settings → Customize) over the theme's.
+        if let Some([r, g, b]) = self.prefs.look.accent {
+            self.theme.accent = egui::Color32::from_rgb(r, g, b);
+        }
+        self.sync_wallpaper(self.prefs.look.wallpaper_key().or_else(|| self.theme_report.as_ref().and_then(|r| r.wallpaper.clone())));
         if self.prefs.saturation < 0.995 {
             self.theme = self.theme.clone().saturated(self.prefs.saturation);
         }
@@ -4662,7 +4598,10 @@ impl RustCord {
         }
         self.theme.apply(&self.ctx);
         // The font it names, if any (#45).
-        let fonts = self.theme_report.as_ref().map(|r| r.fonts.clone()).unwrap_or_default();
+        let mut fonts = self.theme_report.as_ref().map(|r| r.fonts.clone()).unwrap_or_default();
+        if let Some(font) = &self.prefs.look.font {
+            fonts.text = vec![font.clone()];
+        }
         crate::style::use_theme_fonts(&self.ctx, &fonts);
     }
 
@@ -5748,6 +5687,7 @@ impl eframe::App for RustCord {
         if self.screen == Screen::Main {
             self.track_navigation();
         }
+        self.wallpaper_tick(ctx);
         // Under a Nitro client theme: the gradient behind everything (gaps
         // between panels show it, not the window's clear colour).
         // (Over the see-through window each panel lays its own share of the
@@ -5758,7 +5698,10 @@ impl eframe::App for RustCord {
         }
         if self.theme.glass {
             match &self.theme_extra.wallpaper_texture {
-                Some(picture) => crate::ui::paint_wallpaper(ctx, picture),
+                Some(picture) => {
+                    crate::ui::paint_wallpaper(ctx, picture);
+                    crate::ui::customize::paint_dim(ctx, &self.prefs.look);
+                }
                 None => crate::ui::ui_theme::dev_wallpaper(ctx),
             }
         }
@@ -5826,6 +5769,7 @@ impl eframe::App for RustCord {
         if crate::ui::ui_theme::current().pills() {
             crate::ui::ui_theme::round_into_pills(ctx);
         }
+        crate::ui::customize::round_corners(ctx, self.prefs.look.corners);
         // Typing indicators and toasts expire on their own; the audio seek bar moves.
         // With nothing on screen that changes by itself (no toast, nobody
         // typing, no call or stream), a slow heartbeat is enough: everything
