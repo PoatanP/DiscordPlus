@@ -16,8 +16,9 @@ rem the programs: file names in panic messages start at "~" or "rustcord".
 rem (Set as Windows' flags, next to .cargo\config.toml's: with those set, Cargo
 rem would ignore the same flags given as build.rustflags.)
 set "REMAP=--config "target.'cfg(windows)'.rustflags=['--remap-path-prefix=%USERPROFILE%=~','--remap-path-prefix=%CD%=rustcord']""
-rem (The same for C code built along the way, such as Opus: MSVC's file-name trim.)
+rem (The same for C and C++ code built along the way, such as Opus and BoringSSL: MSVC's file-name trim.)
 set "CFLAGS=/d1trimfile:%USERPROFILE%\"
+set "CXXFLAGS=%CFLAGS%"
 
 rem The registry's address (server\README.md) is built in from the environment
 rem variable RUSTCORD_REGISTRY_URL or, without it, from the first line of
