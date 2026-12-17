@@ -129,6 +129,7 @@ Direct dependencies (versions pinned to Serein's lockfile):
 | cpal | 0.18.2 | Apache-2.0 |
 | nnnoiseless (RustCord addition: Voice Isolation) | 0.5.2 | BSD-3-Clause (RNNoise: Joe Neeman, Mozilla, Jean-Marc Valin, Xiph.Org Foundation, Mark Borgerding); its FFT crates easyfft, rustfft, realfft, num-complex, transpose, strength_reduce, primal-check, generic_singleton, array-init are MIT OR Apache-2.0 / MIT, anymap3 BlueOak-1.0.0 OR MIT OR Apache-2.0 |
 | sonora (RustCord addition: Echo Cancellation) | 0.3.0 | BSD-3-Clause (WebRTC's audio processing ported to Rust: The WebRTC Project Authors, Arun Raghavan and contributors, dignifiedquire; notice in the root `THIRD_PARTY_NOTICES.md`); with its crates sonora-aec3, sonora-agc2, sonora-ns, sonora-common-audio, sonora-fft and sonora-simd 0.3.0 (BSD-3-Clause); its helpers derive_more 2 (MIT), bytemuck 1 (Zlib OR Apache-2.0 OR MIT) and cpufeatures 0.3 (MIT OR Apache-2.0) were already in the graph |
+| deep-filter-rt (Discord+ addition: AI noise suppression) | 0.2.0 | MIT OR Apache-2.0 (DeepFilterNet: Hendrik Schröter; its embedded DeepFilterNet3 weights under the same terms; notice in the root `THIRD_PARTY_NOTICES.md`); its inference engine tract 0.23.11 (tract-core, -data, -linalg, -hir, -onnx, -onnx-opl, -nnef, -pulse, -pulse-opl, -extra, -transformers: Sonos, MIT OR Apache-2.0) and ndarray 0.17.2 (MIT OR Apache-2.0); their helpers are MIT OR Apache-2.0 or MIT, except prost, prost-derive, minijinja and borsh-derive (Apache-2.0) and tiny-keccak (CC0-1.0) |
 | windows (Windows only) | 0.61.3 | MIT OR Apache-2.0 |
 | windows-core, windows-future (Windows only) | 0.61.2, 0.2.1 | MIT OR Apache-2.0 |
 | openh264 (Go Live decoding and encoder fallback, as in Serein) | 0.9.8 | BSD-2-Clause (Ralf Biedert); openh264-sys2 0.9.8 compiles Cisco's bundled OpenH264 sources, BSD-2-Clause (Copyright (c) 2013, Cisco Systems); its SIMD helpers wide 1.7.1 and safe_arch 1.2.0 are Zlib OR Apache-2.0 OR MIT; build-time nasm-rs 0.3.2 is MIT OR Apache-2.0 (assembly is used only when `nasm` is installed) |
@@ -154,10 +155,11 @@ C sources), BSD-2-Clause
 (openh264, openh264-sys2 and the bundled OpenH264 C++ sources), Zlib OR Apache-2.0 OR MIT
 (wide, safe_arch), MPL-2.0
 (hpke-rs, hpke-rs-crypto, hpke-rs-rust-crypto), ISC (rustls-webpki, untrusted),
-Apache-2.0 AND ISC (ring), Apache-2.0 (cpal), CDLA-Permissive-2.0 (webpki-roots),
+Apache-2.0 AND ISC (ring), Apache-2.0 (cpal, prost, minijinja, borsh-derive), CC0-1.0
+(tiny-keccak), CDLA-Permissive-2.0 (webpki-roots),
 Unlicense OR MIT (memchr), BSD-2-Clause OR Apache-2.0 OR MIT (zerocopy).
 `cargo metadata` lists the exact package set. Binary distributions must carry the
-BSD-3-Clause notices of libopus, nnnoiseless (RNNoise) and sonora (WebRTC; both in the root `THIRD_PARTY_NOTICES.md`) and the dalek crates, the BSD-2-Clause notice of OpenH264
+BSD-3-Clause notices of libopus, nnnoiseless (RNNoise) and sonora (WebRTC; both in the root `THIRD_PARTY_NOTICES.md`) and the dalek crates, the MIT notice of DeepFilterNet (root `THIRD_PARTY_NOTICES.md`), the BSD-2-Clause notice of OpenH264
 (in the root `THIRD_PARTY_NOTICES.md`), the ISC notices of ring and rustls-webpki, and
 the CDLA-Permissive-2.0 notice of webpki-roots. H.264 is patent-encumbered: the OpenH264
 copyright licence grants no patent rights, and Cisco's royalty coverage applies only to

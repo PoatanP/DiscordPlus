@@ -458,6 +458,7 @@ impl RustCord {
         let in_sub = self.voice_ui.device_subtitle(true);
         let out_sub = self.voice_ui.device_subtitle(false);
         let iso = self.voice_ui.prefs.voice_isolation;
+        let ai = self.voice_ui.prefs.ai_noise_suppression;
         let custom = self.voice_ui.prefs.custom_profile;
         let listen = self.voice_ui.prefs.listen_to_mic;
         let sens = self.voice_ui.prefs.input_sensitivity.clamp(-70.0, 0.0);
@@ -934,7 +935,11 @@ impl RustCord {
                         None => {
                             for (on, title) in [(true, "Voice Isolation"), (false, "Studio")] {
                                 let r = radio_row(ui, &t, title, !custom && iso == on);
-                                let r = r.on_hover_text(crate::i18n::tr(if on { "Cuts background noise (RNNoise)." } else { "No processing: your microphone as it is." }));
+                                let r = r.on_hover_text(crate::i18n::tr(match (on, ai) {
+                                    (true, true) => "Cuts background noise (AI).",
+                                    (true, false) => "Cuts background noise (RNNoise).",
+                                    (false, _) => "No processing: your microphone as it is.",
+                                }));
                                 if r.clicked() {
                                     acts.push(Act::Isolation(on));
                                 }

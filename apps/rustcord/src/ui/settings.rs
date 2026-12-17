@@ -3529,6 +3529,20 @@ impl RustCord {
             self.voice_ui.changed();
         }
         }
+        // Discord's Krisp / Standard choice, while noise suppression is on.
+        if iso {
+            subheading(ui, t, "Noise Suppression");
+            let ai = self.voice_ui.prefs.ai_noise_suppression;
+            for (on, title, desc) in [
+                (true, "AI", "Like Discord's Krisp: a neural network (DeepFilterNet) takes out fans, keyboards, traffic and other background noise. Uses about 1.5% of one CPU core."),
+                (false, "Standard", "RNNoise: lighter and 20 ms quicker, but lets more noise through."),
+            ] {
+                if radio_row(ui, t, title, desc, ai == on) && ai != on {
+                    self.voice_ui.prefs.ai_noise_suppression = on;
+                    self.voice_ui.changed();
+                }
+            }
+        }
         subheading(ui, t, "Input Mode");
         let ptt = self.voice_ui.prefs.push_to_talk;
         let activity = if auto { "Discord+ sends while it hears you speak." } else { "Discord+ sends while you speak, above the Input Sensitivity level." };

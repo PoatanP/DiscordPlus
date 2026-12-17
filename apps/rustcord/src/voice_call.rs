@@ -233,6 +233,9 @@ pub struct VoicePrefs {
     pub output_volume: f32,
     /// Input profile: Voice Isolation (noise suppression) or Studio (none).
     pub voice_isolation: bool,
+    /// Noise suppression's kind: AI (DeepFilterNet3, Discord's Krisp in spirit) or Standard
+    /// (RNNoise). AI is the default, also for settings saved before it existed.
+    pub ai_noise_suppression: bool,
     /// Input Profile → Custom's "Automatic Gain Control"; the other profiles decide it
     /// (on with Voice Isolation, off in Studio), as in Discord.
     pub automatic_gain_control: bool,
@@ -339,6 +342,7 @@ impl Default for VoicePrefs {
             input_volume: 100.0,
             output_volume: 100.0,
             voice_isolation: true,
+            ai_noise_suppression: true,
             automatic_gain_control: true,
             echo_cancellation: true,
             listen_to_mic: false,
@@ -470,6 +474,7 @@ impl VoicePrefs {
             input_volume: self.input_volume / 100.0,
             output_volume: self.output_volume / 100.0,
             voice_isolation: self.voice_isolation,
+            ai_noise_suppression: self.ai_noise_suppression,
             echo_cancellation: if self.custom_profile { self.echo_cancellation } else { self.voice_isolation },
             automatic_gain_control: if self.custom_profile { self.automatic_gain_control } else { self.voice_isolation },
             listen_to_mic: self.listen_to_mic,
@@ -1201,8 +1206,9 @@ impl RustCord {
     /// Discord's Noise Suppression popout over Voice Connected's waveform
     /// button (web's NOISE_CANCELLATION_POPOUT): 244 px wide, 16 px in, 8 px
     /// apart: the switch (RustCord's Voice Isolation), what it does, the mic
-    /// test, and what powers it. Discord's text, without its Krisp: RustCord
-    /// suppresses noise with RNNoise. Closes on a click outside or Esc.
+    /// test, and what powers it. Discord's text, without its Krisp: Discord+
+    /// suppresses noise with DeepFilterNet (AI) or RNNoise. Closes on a click
+    /// outside or Esc.
     fn noise_suppression_popout(&mut self, ctx: &egui::Context, button: Rect) {
         let t = self.theme.clone();
         let strong = bold_font(14.0);
@@ -1247,7 +1253,8 @@ impl RustCord {
                         ui.label(RichText::new(crate::i18n::tr(e)).size(12.0).color(t.danger));
                     }
                     ui.label(RichText::new(crate::i18n::tr("Powered by")).font(strong.clone()).color(t.header_primary));
-                    ui.label(RichText::new("RNNoise").size(14.0).color(t.text_normal));
+                    let engine = if self.voice_ui.prefs.ai_noise_suppression { "DeepFilterNet (AI)" } else { "RNNoise" };
+                    ui.label(RichText::new(engine).size(14.0).color(t.text_normal));
                 });
             });
         if testing {
@@ -2078,6 +2085,8 @@ mod tests {
     fn prefs_survive_missing_fields_and_map_to_gains() {
         let p: VoicePrefs = serde_json::from_str(r#"{"output_volume": 150}"#).unwrap();
         assert!(p.voice_isolation && p.input_device.is_none() && p.sounds);
+        // Saved before AI noise suppression existed: it comes on.
+        assert!(p.ai_noise_suppression && p.audio().ai_noise_suppression);
         let a = p.audio();
         assert_eq!((a.input_volume, a.output_volume), (1.0, 1.5));
         // Echo Cancellation: on with Voice Isolation (the default), off in Studio, and

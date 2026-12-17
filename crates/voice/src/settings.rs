@@ -8,6 +8,7 @@
 //! microphone reopens only the microphone, a new speaker reopens both directions.
 use crate::Frame;
 use cpal::traits::{DeviceTrait, HostTrait};
+use deep_filter_rt::tract::{DfParams, DfTract, RuntimeParams};
 use std::sync::{
     Mutex,
     atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
@@ -28,6 +29,10 @@ pub struct AudioSettings {
     /// RNNoise noise suppression on the microphone ("Voice Isolation"); off is "Studio":
     /// the microphone as it is.
     pub voice_isolation: bool,
+    /// Discord+: while `voice_isolation` is on, DeepFilterNet3 (a neural network, Discord's
+    /// Krisp in spirit) cleans the microphone instead of RNNoise: it takes out far more noise,
+    /// for about 1.4% of a CPU core and 20 ms more delay. RNNoise still detects speech.
+    pub ai_noise_suppression: bool,
     /// Echo cancellation (WebRTC's AEC3): what the speakers play is taken back out of the
     /// microphone, so the others don't hear themselves.
     pub echo_cancellation: bool,
@@ -56,6 +61,7 @@ impl Default for AudioSettings {
             input_volume: 1.0,
             output_volume: 1.0,
             voice_isolation: false,
+            ai_noise_suppression: false,
             echo_cancellation: false,
             automatic_gain_control: false,
             listen_to_mic: false,
@@ -76,6 +82,7 @@ static DEVICE_REVISION: AtomicU64 = AtomicU64::new(0);
 static INPUT_GAIN: AtomicU32 = AtomicU32::new(1.0f32.to_bits());
 static OUTPUT_GAIN: AtomicU32 = AtomicU32::new(1.0f32.to_bits());
 static ISOLATION: AtomicBool = AtomicBool::new(false);
+static AI: AtomicBool = AtomicBool::new(false);
 static ECHO_CANCELLATION: AtomicBool = AtomicBool::new(false);
 static GAIN_CONTROL: AtomicBool = AtomicBool::new(false);
 static STREAM_ATTENUATION: AtomicU32 = AtomicU32::new(0);
@@ -99,6 +106,7 @@ pub fn set_audio_settings(settings: &AudioSettings) {
     INPUT_GAIN.store(gain(settings.input_volume, 1.0).to_bits(), Ordering::Release);
     OUTPUT_GAIN.store(gain(settings.output_volume, 2.0).to_bits(), Ordering::Release);
     ISOLATION.store(settings.voice_isolation, Ordering::Release);
+    AI.store(settings.ai_noise_suppression, Ordering::Release);
     ECHO_CANCELLATION.store(settings.echo_cancellation, Ordering::Release);
     GAIN_CONTROL.store(settings.automatic_gain_control, Ordering::Release);
     LISTEN.store(settings.listen_to_mic, Ordering::Release);
@@ -132,6 +140,7 @@ pub fn audio_settings() -> AudioSettings {
         input_volume: input_gain(),
         output_volume: output_gain(),
         voice_isolation: ISOLATION.load(Ordering::Acquire),
+        ai_noise_suppression: AI.load(Ordering::Acquire),
         echo_cancellation: ECHO_CANCELLATION.load(Ordering::Acquire),
         automatic_gain_control: GAIN_CONTROL.load(Ordering::Acquire),
         listen_to_mic: listen_to_mic(),
@@ -246,13 +255,15 @@ pub(crate) fn scale(frame: &mut Frame, gain: f32) {
 
 /// Microphone processing before the send gate: echo cancellation (`echo.rs`, about 9 ms of
 /// added latency), automatic gain control, "Voice Isolation" (RNNoise at 48 kHz, two 10 ms
-/// hops per 20 ms frame, about 10 ms of added latency) and the microphone volume. Each stage
-/// only exists while it is on.
+/// hops per 20 ms frame, about 10 ms of added latency; or DeepFilterNet3, 30 ms) and the
+/// microphone volume. Each stage only exists while it is on.
 #[derive(Default)]
 pub(crate) struct Processing {
     echo: Option<Box<crate::echo::Canceller>>,
     agc: Option<crate::agc::Agc>,
     denoiser: Option<Box<nnnoiseless::DenoiseState<'static>>>,
+    /// "AI" noise suppression's DeepFilterNet3, once its model has loaded.
+    deep: Option<Box<DfTract>>,
     /// RNNoise's speech probability for the last frame (the larger of its two hops); 0
     /// while Voice Isolation is off.
     speech: f32,
@@ -287,6 +298,18 @@ impl Processing {
         };
         if ISOLATION.load(Ordering::Acquire) {
             const HOP: usize = nnnoiseless::DenoiseState::FRAME_SIZE;
+            // "AI": DeepFilterNet3 cleans the microphone once its model has loaded (RNNoise
+            // does until then); RNNoise still runs, on a copy, for its speech detection.
+            if !AI.load(Ordering::Acquire) {
+                self.deep = None;
+            } else if self.deep.is_none() {
+                self.deep = deep_model().map(Box::new);
+            }
+            let mut copy = self.deep.is_some().then_some(*frame);
+            let rnnoise = match &mut copy {
+                Some(copy) => copy,
+                None => &mut *frame,
+            };
             let denoiser = self
                 .denoiser
                 .get_or_insert_with(nnnoiseless::DenoiseState::new);
@@ -294,7 +317,7 @@ impl Processing {
             let mut input = [0.0f32; HOP];
             let mut output = [0.0f32; HOP];
             let mut speech = 0.0f32;
-            for hop in frame.chunks_exact_mut(HOP) {
+            for hop in rnnoise.chunks_exact_mut(HOP) {
                 for (scaled, sample) in input.iter_mut().zip(hop.iter()) {
                     *scaled = sample * 32_768.0;
                 }
@@ -309,8 +332,16 @@ impl Processing {
                 }
             }
             self.speech = if speech.is_finite() { speech } else { 0.0 };
+            if let (Some(deep), Some(copy)) = (&mut self.deep, copy) {
+                if !deep_filter(deep, frame) {
+                    // Standard from here on, until AI is chosen again.
+                    AI.store(false, Ordering::Release);
+                    *frame = copy;
+                }
+            }
         } else {
             self.denoiser = None;
+            self.deep = None;
             self.speech = 0.0;
         }
         scale(frame, input_gain());
@@ -322,6 +353,40 @@ impl Processing {
     pub fn speech(&self) -> bool {
         self.speech >= SPEECH_PROBABILITY
     }
+}
+
+/// "AI" noise suppression's model, loaded once off the audio thread (tract optimises its
+/// graph for about 60 ms); each call clones it (30 µs). `None` while it loads.
+fn deep_model() -> Option<DfTract> {
+    static MODEL: Mutex<Option<DfTract>> = Mutex::new(None);
+    static LOADING: std::sync::Once = std::sync::Once::new();
+    LOADING.call_once(|| {
+        let load = || match DfTract::new(DfParams::default(), &RuntimeParams::default()) {
+            Ok(model) => *MODEL.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(model),
+            Err(error) => log::warn!("AI noise suppression unavailable, RNNoise runs instead: {error:#}"),
+        };
+        let _ = std::thread::Builder::new().name("noise model".into()).spawn(load);
+    });
+    MODEL.try_lock().ok()?.clone()
+}
+
+/// DeepFilterNet3 on a 20 ms frame, in place: what comes out is 30 ms late. False (logged)
+/// if the model failed.
+fn deep_filter(model: &mut DfTract, frame: &mut Frame) -> bool {
+    use ndarray::{ArrayView1, ArrayViewMut1, Axis};
+    for hop in frame.chunks_exact_mut(480) {
+        // Kept under full scale: the model logs a warning for every hop that reaches it.
+        let noisy: [f32; 480] = std::array::from_fn(|i| hop[i].clamp(-0.9999, 0.9999));
+        let noisy = ArrayView1::from(&noisy[..]).insert_axis(Axis(0));
+        if let Err(error) = model.process(noisy, ArrayViewMut1::from(&mut *hop).insert_axis(Axis(0))) {
+            log::warn!("AI noise suppression failed, RNNoise takes over: {error:#}");
+            return false;
+        }
+        for sample in hop.iter_mut() {
+            *sample = if sample.is_finite() { sample.clamp(-1.0, 1.0) } else { 0.0 };
+        }
+    }
+    true
 }
 
 /// RNNoise's speech probability from which a frame counts as speech for automatic
@@ -434,6 +499,7 @@ mod tests {
             input_volume: 3.0,
             output_volume: f32::NAN,
             voice_isolation: true,
+            ai_noise_suppression: true,
             echo_cancellation: true,
             automatic_gain_control: true,
             listen_to_mic: true,
@@ -446,7 +512,7 @@ mod tests {
         assert_eq!(now.input_sensitivity_db, -80.0);
         assert_eq!(now.input_device.as_deref(), Some("wasapi:mic"));
         assert_eq!((now.input_volume, now.output_volume), (1.0, 1.0));
-        assert!(now.voice_isolation && now.automatic_gain_control && now.automatic_sensitivity);
+        assert!(now.voice_isolation && now.ai_noise_suppression && now.automatic_gain_control && now.automatic_sensitivity);
         assert!(automatic_sensitivity(), "with Voice Isolation on");
         assert_eq!(now.stream_attenuation, 1.0);
         assert!(device_revision() > before);
@@ -499,6 +565,46 @@ mod tests {
         assert!(processing.denoiser.is_none(), "Studio frees the denoiser");
         assert!(!processing.speech() && !automatic_sensitivity(), "nothing detects speech without it");
         INPUT_GAIN.store(1.0f32.to_bits(), Ordering::Release);
+    }
+
+    #[test]
+    fn ai_noise_suppression_loads_off_the_audio_thread_and_removes_noise() {
+        let _serial = test_serial();
+        ISOLATION.store(true, Ordering::Release);
+        AI.store(true, Ordering::Release);
+        let mut processing = Processing::default();
+        let mut seed = 7u32;
+        let mut noise = || -> Frame {
+            std::array::from_fn(|_| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (seed >> 8) as f32 / 16_777_216.0 * 0.1 - 0.05
+            })
+        };
+        // RNNoise cleans while the model loads on its own thread.
+        let start = std::time::Instant::now();
+        while processing.deep.is_none() {
+            assert!(start.elapsed().as_secs() < 30, "the model never loaded");
+            processing.apply(&mut noise());
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let energy = |frame: &Frame| frame.iter().map(|s| s * s).sum::<f32>();
+        let (mut heard, mut sent) = (0.0, 0.0);
+        for k in 0..100 {
+            let input = noise();
+            let mut frame = input;
+            processing.apply(&mut frame);
+            assert!(frame.iter().all(|s| s.is_finite() && s.abs() <= 1.0));
+            if k >= 50 {
+                heard += energy(&input);
+                sent += energy(&frame);
+            }
+        }
+        assert!(10.0 * (heard / sent.max(1e-12)).log10() > 20.0, "white noise should be gone: {heard} -> {sent}");
+        assert!(!processing.speech(), "RNNoise still tells noise from speech");
+        AI.store(false, Ordering::Release);
+        processing.apply(&mut noise());
+        assert!(processing.deep.is_none(), "Standard frees the model");
+        ISOLATION.store(false, Ordering::Release);
     }
 
     #[test]
