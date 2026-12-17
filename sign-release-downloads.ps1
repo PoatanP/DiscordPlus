@@ -15,8 +15,8 @@ param([Parameter(Mandatory = $true)][string]$Version)
 $ErrorActionPreference = 'Stop'
 $repo = 'VRonGitHub/RustCord'
 $tag = "v$Version"
-$sign = Join-Path $PSScriptRoot 'target\release\rustcord-sign.exe'
-if (-not (Test-Path $sign)) { throw "rustcord-sign isn't built: run build-installer.cmd first." }
+$sign = Join-Path $PSScriptRoot 'target\release\DiscordPlus-sign.exe'
+if (-not (Test-Path $sign)) { throw "DiscordPlus-sign isn't built: run build-installer.cmd first." }
 
 $isDraft = gh release view $tag -R $repo --json isDraft --jq .isDraft
 if ($LASTEXITCODE -ne 0) { throw "There's no release $tag." }

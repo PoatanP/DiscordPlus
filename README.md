@@ -6,7 +6,7 @@
 
 **A lightweight Discord client for Windows, written in Rust, that you can make look the way you want.**
 
-[Download](https://github.com/PoatanP/Discord-/releases/latest)
+[Download](https://github.com/PoatanP/DiscordPlus/releases/latest)
 
 </div>
 
@@ -31,7 +31,7 @@ Deleted and edited messages stay visible, as in RustCord, until you close the ap
 
 Windows 10 (1903 or newer) or Windows 11. No administrator rights needed.
 
-1. Download `DiscordPlusSetup-<version>.exe` from the [latest release](https://github.com/PoatanP/Discord-/releases/latest) and run it.
+1. Download `DiscordPlusSetup-<version>.exe` from the [latest release](https://github.com/PoatanP/DiscordPlus/releases/latest) and run it.
 2. If Windows says "Windows protected your PC", that is because the file isn't signed. Choose **More info**, then **Run anyway**.
 3. Start **Discord+** from the Start menu.
 
@@ -45,8 +45,8 @@ Updates aren't automatic yet: download new versions from the releases page. To r
 - You log in on Discord's own login page. Your login is kept in Windows Credential Manager and only sent to discord.com.
 - There is no telemetry. Discord+ connects to Discord, to the sites whose images, previews and media appear in
   messages, to jsDelivr for emoji pictures, to Spotify if you use its controller, and to GitHub to look for new versions.
-- Settings are in `%APPDATA%\RustCord` and the cache is in `%LOCALAPPDATA%\RustCord`. Those folders keep RustCord's
-  name, so Discord+ shares them with RustCord if you have both.
+- Settings are in `%APPDATA%\Discord+` and the cache is in `%LOCALAPPDATA%\Discord+`. Coming from 1.0.0, the first
+  start copies your settings and login over from the old `RustCord` folders, which stay as a backup.
 
 ## Build it yourself
 
@@ -65,14 +65,14 @@ winget install -e --id Microsoft.VisualStudio.2022.BuildTools --override "--wait
 Then get the code and run it:
 
 ```powershell
-git clone https://github.com/PoatanP/Discord-.git
-cd Discord-
+git clone https://github.com/PoatanP/DiscordPlus.git
+cd DiscordPlus
 cargo run --release -- --demo   # simulated servers, no account needed
 cargo run --release             # log in with your Discord account
 .\build-installer.cmd           # writes dist\DiscordPlusSetup-<version>.exe
 ```
 
-The code keeps RustCord's internal names, so Cargo's own build is called `rustcord.exe`.
+Cargo's build is `target\release\DiscordPlus.exe`. Inside the code, folders and modules keep RustCord's names.
 
 ## License
 

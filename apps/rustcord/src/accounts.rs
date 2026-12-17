@@ -15,7 +15,11 @@ use std::path::PathBuf;
 /// Discord's own limit on accounts to switch between.
 pub const MAX: usize = 5;
 
-const SERVICE: &str = "RustCord";
+/// Credential Manager names a login `discord-token:<id>.Discord+`.
+const SERVICE: &str = "Discord+";
+/// What versions before 1.1.0 named them (`….RustCord`): read once and kept
+/// under the new name; the old one stays until that account logs out.
+const OLD_SERVICE: &str = "RustCord";
 /// The one credential versions before account switching kept.
 const LEGACY_ENTRY: &str = "discord-token";
 const FILE: &str = "accounts.json";
@@ -50,7 +54,7 @@ pub fn config_folder(id: Id) -> Option<PathBuf> {
     crate::paths::config_dir().map(|d| d.join("accounts").join(id.to_string()))
 }
 
-/// `rustcord.exe --logout-all` (the uninstaller, when deleting the saved
+/// `DiscordPlus.exe --logout-all` (the uninstaller, when deleting the saved
 /// login): log every saved account out at Discord, so its token stops
 /// working, then forget it here. Gives each 10 seconds; offline, the logins
 /// are still deleted from this PC.
@@ -63,7 +67,7 @@ pub fn log_out_all() {
         match id {
             Some(id) => saved.forget(id),
             None => {
-                if let Some(e) = entry(LEGACY_ENTRY) {
+                if let Some(e) = old_entry(LEGACY_ENTRY) {
                     let _ = e.delete_credential();
                 }
             }
@@ -73,6 +77,10 @@ pub fn log_out_all() {
 
 fn entry(name: &str) -> Option<keyring::Entry> {
     keyring::Entry::new(SERVICE, name).ok()
+}
+
+fn old_entry(name: &str) -> Option<keyring::Entry> {
+    keyring::Entry::new(OLD_SERVICE, name).ok()
 }
 
 fn entry_name(id: Id) -> String {
@@ -88,9 +96,23 @@ pub fn token(id: Id) -> Option<String> {
 /// has none, `Err` when it couldn't be read just now (locked, or its service
 /// not answering), which says nothing about whether the login is still there.
 pub fn read_token(id: Id) -> Result<Option<String>, keyring::Error> {
-    let entry = keyring::Entry::new(SERVICE, &entry_name(id))?;
-    match entry.get_password() {
-        Ok(token) => Ok(Some(token)),
+    read_token_in(SERVICE, OLD_SERVICE, &entry_name(id))
+}
+
+/// `name`'s login under `service`; else under `old`, then kept under `service` too.
+fn read_token_in(service: &str, old: &str, name: &str) -> Result<Option<String>, keyring::Error> {
+    match keyring::Entry::new(service, name)?.get_password() {
+        Ok(token) => return Ok(Some(token)),
+        Err(keyring::Error::NoEntry) => {}
+        Err(e) => return Err(e),
+    }
+    match keyring::Entry::new(old, name)?.get_password() {
+        Ok(token) => {
+            if let Err(e) = keyring::Entry::new(service, name).and_then(|e| e.set_password(&token)) {
+                log::warn!("accounts: couldn't keep the login under its new name: {e}");
+            }
+            Ok(Some(token))
+        }
         Err(keyring::Error::NoEntry) => Ok(None),
         Err(e) => Err(e),
     }
@@ -140,7 +162,7 @@ impl Saved {
     /// (it is removed when the account logs out).
     fn adopt_legacy() -> Self {
         let mut saved = Self::default();
-        let Some(token) = entry(LEGACY_ENTRY).and_then(|e| e.get_password().ok()) else { return saved };
+        let Some(token) = old_entry(LEGACY_ENTRY).and_then(|e| e.get_password().ok()) else { return saved };
         let Some(id) = token_user(&token) else {
             log::warn!("accounts: the saved login isn't in a known form; log in again");
             return saved;
@@ -213,7 +235,7 @@ impl Saved {
     /// Every saved account, plus a single-login version's login if one is left.
     fn all_logins(&self) -> Vec<(Option<Id>, String)> {
         let mut out: Vec<(Option<Id>, String)> = self.list.iter().filter_map(|a| token(a.id).map(|t| (Some(a.id), t))).collect();
-        if let Some(t) = entry(LEGACY_ENTRY).and_then(|e| e.get_password().ok()) {
+        if let Some(t) = old_entry(LEGACY_ENTRY).and_then(|e| e.get_password().ok()) {
             out.push((None, t));
         }
         out
@@ -221,11 +243,12 @@ impl Saved {
 
     /// Forget an account: its login, and everything kept for it here.
     pub fn forget(&mut self, id: Id) {
-        if let Some(e) = entry(&entry_name(id)) {
+        // (Under both names: one from before 1.1.0 may be there too.)
+        for e in [entry(&entry_name(id)), old_entry(&entry_name(id))].into_iter().flatten() {
             let _ = e.delete_credential();
         }
         // A single-login version's credential for the same account goes too.
-        if let Some(e) = entry(LEGACY_ENTRY) {
+        if let Some(e) = old_entry(LEGACY_ENTRY) {
             if e.get_password().ok().as_deref().and_then(token_user) == Some(id) {
                 let _ = e.delete_credential();
             }
@@ -253,5 +276,24 @@ mod tests {
         assert_eq!(token_user(&format!("{first}.Gx1y2z.signature")), Some(Id(123456789012345678)));
         assert_eq!(token_user("not-a-token"), None);
         assert_eq!(token_user(""), None);
+    }
+
+    /// A login saved under the old name is found and kept under the new one;
+    /// the old one is left. (Dummy entries under names of this test's own.)
+    #[test]
+    fn an_old_login_is_kept_under_the_new_name() {
+        let (new, old, name) = (format!("Discord+-test-{}", std::process::id()), format!("RustCord-test-{}", std::process::id()), "discord-token:1");
+        let entry = |service: &str| keyring::Entry::new(service, name).unwrap();
+        if entry(&old).set_password("dummy-token").is_err() {
+            return; // (No credential store to test with here.)
+        }
+        let found = read_token_in(&new, &old, name).unwrap();
+        let moved = entry(&new).get_password().ok();
+        let kept = entry(&old).get_password().ok();
+        let _ = entry(&new).delete_credential();
+        let _ = entry(&old).delete_credential();
+        assert_eq!(found.as_deref(), Some("dummy-token"));
+        assert_eq!((moved.as_deref(), kept.as_deref()), (Some("dummy-token"), Some("dummy-token")));
+        assert_eq!(read_token_in(&new, &old, name).unwrap(), None);
     }
 }

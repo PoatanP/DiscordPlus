@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting! Please [search the open issues](https://github.com/PoatanP/Discord-/issues) first, in case it's already known.
+        Thanks for reporting! Please [search the open issues](https://github.com/PoatanP/DiscordPlus/issues) first, in case it's already known.
 
         **Never post your Discord token**, and don't report Discord+ problems to Discord: Discord+ is unofficial.
 
@@ -78,7 +78,7 @@ body:
     attributes:
       label: Log file
       description: |
-        Settings → Voice & Video → **Log files → Open Folder**, then drag `rustcord.log` in here (`rustcord-previous.log` if Discord+ crashed and you've restarted it since).
+        Settings → Voice & Video → **Log files → Open Folder**, then drag `Discord+.log` in here (`Discord+-previous.log` if Discord+ crashed and you've restarted it since).
         Logs never contain your token, but they can name servers, channels and users, so skim the file before attaching it.
 
   - type: textarea

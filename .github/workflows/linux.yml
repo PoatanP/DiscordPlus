@@ -51,8 +51,8 @@ jobs:
         # Go Live loads PulseAudio's client library only when a share's sound starts, so that
         # RustCord starts without it: the binary must not ask for it at start-up.
         run: |
-          if readelf -d target/release/rustcord | grep -i 'NEEDED.*libpulse'; then
-            echo "target/release/rustcord links libpulse; load it at run time instead" >&2
+          if readelf -d target/release/DiscordPlus | grep -i 'NEEDED.*libpulse'; then
+            echo "target/release/DiscordPlus links libpulse; load it at run time instead" >&2
             exit 1
           fi
 
@@ -66,7 +66,7 @@ jobs:
         continue-on-error: true
         run: |
           sudo apt-get install -y --no-install-recommends xvfb libxkbcommon-x11-0 libgl1-mesa-dri libglx-mesa0 libegl-mesa0
-          sh packaging/linux/memory-check.sh target/release/rustcord 75
+          sh packaging/linux/memory-check.sh target/release/DiscordPlus 75
 
       - uses: actions/upload-artifact@v7
         with:

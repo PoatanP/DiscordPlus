@@ -8,8 +8,8 @@
 set -eu
 
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
-arm=${1:-target/aarch64-apple-darwin/release/rustcord}
-intel=${2:-target/x86_64-apple-darwin/release/rustcord}
+arm=${1:-target/aarch64-apple-darwin/release/DiscordPlus}
+intel=${2:-target/x86_64-apple-darwin/release/DiscordPlus}
 name="RustCord-$version-macos-universal"
 stage="dist/macos"
 app="$stage/RustCord.app"

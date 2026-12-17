@@ -6,16 +6,16 @@ rem PC that has RustCord's update key, DiscordPlusSetup-<version>.exe.sig: the
 rem signature installed copies need before they update to it (see
 rem apps\setup\src\bin\sign.rs).
 rem It builds RustCord, the uninstaller and the setup program, then
-rem rustcord-pack appends the first two to the setup program as a ZIP archive
+rem DiscordPlus-pack appends the first two to the setup program as a ZIP archive
 rem (a self-extracting ZIP's layout, which ZIP tools and scanners can open).
 setlocal
 cd /d "%~dp0"
 
 rem Paths on the building PC (its user folder, where the code is) stay out of
-rem the programs: file names in panic messages start at "~" or "rustcord".
+rem the programs: file names in panic messages start at "~" or "DiscordPlus".
 rem (Set as Windows' flags, next to .cargo\config.toml's: with those set, Cargo
 rem would ignore the same flags given as build.rustflags.)
-set "REMAP=--config "target.'cfg(windows)'.rustflags=['--remap-path-prefix=%USERPROFILE%=~','--remap-path-prefix=%CD%=rustcord']""
+set "REMAP=--config "target.'cfg(windows)'.rustflags=['--remap-path-prefix=%USERPROFILE%=~','--remap-path-prefix=%CD%=DiscordPlus']""
 rem (The same for C and C++ code built along the way, such as Opus and BoringSSL: MSVC's file-name trim.)
 set "CFLAGS=/d1trimfile:%USERPROFILE%\"
 set "CXXFLAGS=%CFLAGS%"
@@ -52,7 +52,7 @@ for /f "tokens=2 delims== " %%v in ('findstr /b /c:"version = " Cargo.toml') do 
 if not defined VER (echo Couldn't read the version from Cargo.toml & exit /b 1)
 
 if not exist dist mkdir dist
-target\release\rustcord-pack.exe target\release\rustcord-setup.exe "dist\DiscordPlusSetup-%VER%.exe" || exit /b 1
+target\release\DiscordPlus-pack.exe target\release\DiscordPlusSetup.exe "dist\DiscordPlusSetup-%VER%.exe" || exit /b 1
 powershell -NoProfile -Command "$h = (Get-FileHash -Algorithm SHA256 'dist\DiscordPlusSetup-%VER%.exe').Hash.ToLower(); Set-Content -Encoding ascii 'dist\DiscordPlusSetup-%VER%.exe.sha256' ($h + '  DiscordPlusSetup-%VER%.exe')" || exit /b 1
 
 rem The update key's signature, made where the key is (only the maintainer's PC).
@@ -60,7 +60,7 @@ if exist "dist\DiscordPlusSetup-%VER%.exe.sig" del "dist\DiscordPlusSetup-%VER%.
 set "KEY=%RUSTCORD_UPDATE_KEY%"
 if not defined KEY set "KEY=%USERPROFILE%\.rustcord-release\update-key"
 if exist "%KEY%" (
-    target\release\rustcord-sign.exe sign "dist\DiscordPlusSetup-%VER%.exe" %VER% || exit /b 1
+    target\release\DiscordPlus-sign.exe sign "dist\DiscordPlusSetup-%VER%.exe" %VER% || exit /b 1
 ) else (
     echo No update key on this PC: not signed. Installed copies only update to signed installers.
 )

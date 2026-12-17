@@ -59,7 +59,7 @@ keyboard.
 
 ## Report a barrier
 
-Open a [bug report](https://github.com/PoatanP/Discord-/issues/new?template=bug_report.yml)
+Open a [bug report](https://github.com/PoatanP/DiscordPlus/issues/new?template=bug_report.yml)
 and choose **Accessibility** as the area. Say what you were trying to do, what got in the way, and
 which assistive technology you use, if any (a screen reader, magnifier, voice control, switch
 access…). Barriers are treated as bugs, not as feature requests.

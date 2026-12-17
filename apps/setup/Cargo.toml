@@ -6,26 +6,26 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
-# Three programs: RustCordSetup (rustcord.exe and the uninstaller are
+# Three programs: DiscordPlusSetup (DiscordPlus.exe and the uninstaller are
 # appended to it as a ZIP archive), the small uninstaller it leaves in the
 # install folder, and the build step that appends them.
 # Build it all with build-installer.cmd at the repository root.
 [[bin]]
-name = "rustcord-setup"
+name = "DiscordPlusSetup"
 path = "src/main.rs"
 
 [[bin]]
-name = "rustcord-uninstall"
+name = "DiscordPlus-uninstall"
 path = "src/bin/uninstall.rs"
 
 [[bin]]
-name = "rustcord-pack"
+name = "DiscordPlus-pack"
 path = "src/bin/pack.rs"
 
 # Signs the installer for the auto-updater (build-installer.cmd runs it when
 # the maintainer's update key is on the PC).
 [[bin]]
-name = "rustcord-sign"
+name = "DiscordPlus-sign"
 path = "src/bin/sign.rs"
 
 [dependencies]

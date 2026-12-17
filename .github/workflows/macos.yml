@@ -61,7 +61,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: rustcord-${{ matrix.target }}
-          path: target/${{ matrix.target }}/release/rustcord
+          path: target/${{ matrix.target }}/release/DiscordPlus
           retention-days: 3
 
   test:
@@ -92,7 +92,7 @@ jobs:
           pattern: rustcord-*
 
       - name: Package
-        run: sh packaging/macos/package.sh rustcord-aarch64-apple-darwin/rustcord rustcord-x86_64-apple-darwin/rustcord
+        run: sh packaging/macos/package.sh rustcord-aarch64-apple-darwin/DiscordPlus rustcord-x86_64-apple-darwin/DiscordPlus
 
       - name: Smoke test
         run: sh packaging/macos/smoke-test.sh

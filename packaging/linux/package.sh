@@ -10,7 +10,7 @@ stage="dist/$name"
 
 rm -rf "$stage"
 mkdir -p "$stage"
-install -m 755 target/release/rustcord "$stage/rustcord"
+install -m 755 target/release/DiscordPlus "$stage/rustcord"
 install -m 644 apps/rustcord/assets/icon-256.png "$stage/rustcord.png"
 install -m 644 packaging/linux/rustcord.desktop "$stage/rustcord.desktop"
 install -m 755 packaging/linux/install.sh "$stage/install.sh"

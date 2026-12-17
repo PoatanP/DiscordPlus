@@ -5,6 +5,12 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+autobins = false
+
+# The program is DiscordPlus(.exe); the package keeps the fork's name.
+[[bin]]
+name = "DiscordPlus"
+path = "src/main.rs"
 
 [dependencies]
 discord = { path = "../../crates/discord" }

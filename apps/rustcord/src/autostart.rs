@@ -21,7 +21,7 @@ pub fn started_minimized() -> bool {
 }
 
 #[cfg(windows)]
-pub use win::{opens_at_login, set};
+pub use win::{opens_at_login, rename_old_entry, set};
 
 /// The sign-in entry's command for `exe`.
 #[cfg(any(windows, test))]
@@ -59,12 +59,14 @@ mod win {
     use std::sync::Mutex;
     use std::time::{Duration, Instant};
     use windows_sys::Win32::Foundation::ERROR_FILE_NOT_FOUND;
-    use windows_sys::Win32::System::Registry::{RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_BINARY, RRF_RT_REG_SZ};
+    use windows_sys::Win32::System::Registry::{RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_BINARY, REG_SZ, RRF_RT_REG_BINARY, RRF_RT_REG_SZ};
 
     const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
     /// Task Manager's "Disabled" marks for that list, by value name.
     const APPROVED_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run";
-    const NAME: &str = "RustCord";
+    const NAME: &str = "Discord+";
+    /// The value's name before 1.1.0.
+    const OLD_NAME: &str = "RustCord";
 
     /// The last answer of `opens_at_login`, and when it was read.
     static SEEN: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
@@ -73,9 +75,13 @@ mod win {
         s.encode_utf16().chain(Some(0)).collect()
     }
 
-    /// RustCord's command in the Run list, if it has one.
+    /// Discord+'s command in the Run list, if it has one.
     fn run_command() -> Option<String> {
-        let (key, name) = (wide(RUN_KEY), wide(NAME));
+        run_command_named(NAME)
+    }
+
+    fn run_command_named(name: &str) -> Option<String> {
+        let (key, name) = (wide(RUN_KEY), wide(name));
         let mut bytes = 0u32;
         // SAFETY: NUL-terminated names; no buffer, so only the size is asked for.
         if unsafe { RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), std::ptr::null_mut(), &mut bytes) } != 0 {
@@ -90,14 +96,45 @@ mod win {
         Some(String::from_utf16_lossy(&buf[..len]))
     }
 
-    /// Turned off in Task Manager (its value's first byte is odd then).
-    fn disabled_in_task_manager() -> bool {
-        let (key, name) = (wide(APPROVED_KEY), wide(NAME));
+    /// Task Manager's mark for the value `name`, if it has one.
+    fn approved_mark(name: &str) -> Option<Vec<u8>> {
+        let (key, name) = (wide(APPROVED_KEY), wide(name));
         let mut data = [0u8; 12];
         let mut bytes = data.len() as u32;
         // SAFETY: NUL-terminated names; the buffer and its size in bytes.
         let read = unsafe { RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_BINARY, std::ptr::null_mut(), data.as_mut_ptr().cast(), &mut bytes) };
-        read == 0 && bytes > 0 && data[0] & 1 == 1
+        (read == 0 && bytes > 0).then(|| data[..bytes as usize].to_vec())
+    }
+
+    /// Turned off in Task Manager (its value's first byte is odd then).
+    fn disabled_in_task_manager() -> bool {
+        approved_mark(NAME).is_some_and(|d| d[0] & 1 == 1)
+    }
+
+    /// The sign-in entry from before 1.1.0 (`RustCord`) goes by Discord+'s
+    /// name from now on, Task Manager's "Disabled" mark with it.
+    pub fn rename_old_entry() {
+        let Some(command) = run_command_named(OLD_NAME) else { return };
+        let (run, approved, old, name) = (wide(RUN_KEY), wide(APPROVED_KEY), wide(OLD_NAME), wide(NAME));
+        if run_command().is_none() {
+            let command = wide(&command);
+            // SAFETY: NUL-terminated names and string; sizes in bytes.
+            let set = unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, run.as_ptr(), name.as_ptr(), REG_SZ, command.as_ptr().cast(), (command.len() * 2) as u32) };
+            if set != 0 {
+                return;
+            }
+            if let Some(mark) = approved_mark(OLD_NAME) {
+                // SAFETY: as above; the mark's bytes and their count.
+                unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, approved.as_ptr(), name.as_ptr(), REG_BINARY, mark.as_ptr().cast(), mark.len() as u32) };
+            }
+        }
+        // SAFETY: NUL-terminated names; removes only the old value.
+        unsafe {
+            RegDeleteKeyValueW(HKEY_CURRENT_USER, run.as_ptr(), old.as_ptr());
+            RegDeleteKeyValueW(HKEY_CURRENT_USER, approved.as_ptr(), old.as_ptr());
+        }
+        *SEEN.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        log::info!("startup: the sign-in entry is now named {NAME}");
     }
 
     /// Does Windows start `exe` when you sign in? Read at most every two
@@ -140,7 +177,7 @@ mod win {
             }
         };
         if result == 0 {
-            log::info!("startup: RustCord {} when you sign in{}", if on { "opens" } else { "no longer opens" }, if on && minimized { ", minimized" } else { "" });
+            log::info!("startup: Discord+ {} when you sign in{}", if on { "opens" } else { "no longer opens" }, if on && minimized { ", minimized" } else { "" });
         } else {
             log::warn!("startup: couldn't change what Windows starts when you sign in (error {result})");
         }

@@ -75,24 +75,27 @@ pub fn set_debug(on: bool) {
     }
 }
 
-/// Set up logging (stderr + `<config>/rustcord.log`, fresh each run), the panic
+/// The log's file in the config folder.
+pub const LOG_FILE: &str = "Discord+.log";
+
+/// Set up logging (stderr + `<config>/Discord+.log`, fresh each run), the panic
 /// hook and the Windows crash handler.
 pub fn init() {
     STARTED.get_or_init(std::time::Instant::now);
     let dir = crate::paths::config_dir();
-    // A side-by-side test window (`RUSTCORD_KEEP_OTHERS`) logs to `rustcord-test.log` in its
+    // A side-by-side test window (`RUSTCORD_KEEP_OTHERS`) logs to `Discord+-test.log` in its
     // own config folder (see `paths`). If the usual file cannot be replaced (left behind by
     // another account or a sandbox), a second name is used.
     let names: &[&str] =
-        if std::env::var_os("RUSTCORD_KEEP_OTHERS").is_some() { &["rustcord-test.log"] } else { &["rustcord.log", "rustcord-2.log"] };
+        if std::env::var_os("RUSTCORD_KEEP_OTHERS").is_some() { &["Discord+-test.log"] } else { &[LOG_FILE, "Discord+-2.log"] };
     let file = dir.and_then(|d| {
         let _ = std::fs::create_dir_all(&d);
         names.iter().find_map(|name| {
             let path = d.join(name);
-            // The last run's log is kept once (`rustcord-previous.log`): a call that
+            // The last run's log is kept once (`Discord+-previous.log`): a call that
             // misbehaved yesterday can still be read after a restart.
-            if *name == "rustcord.log" && std::fs::metadata(&path).is_ok_and(|m| m.len() > 0) {
-                let _ = std::fs::rename(&path, d.join("rustcord-previous.log"));
+            if *name == LOG_FILE && std::fs::metadata(&path).is_ok_and(|m| m.len() > 0) {
+                let _ = std::fs::rename(&path, d.join("Discord+-previous.log"));
             }
             let f = File::create(&path).ok()?;
             let _ = LOG_PATH.set(path);

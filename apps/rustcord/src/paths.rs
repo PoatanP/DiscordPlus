@@ -17,19 +17,47 @@ fn project() -> Option<directories::ProjectDirs> {
     if cfg!(test) {
         return None;
     }
+    directories::ProjectDirs::from("", "", "Discord+")
+}
+
+/// Where versions before 1.1.0 kept everything (`%APPDATA%\RustCord\RustCord`).
+fn old_project() -> Option<directories::ProjectDirs> {
+    if cfg!(test) {
+        return None;
+    }
     directories::ProjectDirs::from("dev", "RustCord", "RustCord")
 }
 
-/// `%APPDATA%\RustCord\RustCord\config` on Windows, `~/.config/rustcord` on
-/// Linux, `~/Library/Application Support/dev.RustCord.RustCord` on macOS.
-/// A test window's is beside it, with `-test` added (see [`test_window_config`]).
+/// `%APPDATA%\Discord+\config` on Windows, `~/.config/discord+` on Linux,
+/// `~/Library/Application Support/Discord+` on macOS. A test window's is
+/// beside it, with `-test` added (see [`test_window_config`]).
 pub fn config_dir() -> Option<PathBuf> {
     static DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
     DIR.get_or_init(|| {
         let config = project()?.config_dir().to_path_buf();
-        Some(if std::env::var_os("RUSTCORD_KEEP_OTHERS").is_some() { test_window_config(&config) } else { config })
+        if std::env::var_os("RUSTCORD_KEEP_OTHERS").is_some() {
+            return Some(test_window_config(&config));
+        }
+        if let Some(old) = old_project() {
+            take_over(old.config_dir(), &config);
+        }
+        Some(config)
     })
     .clone()
+}
+
+/// The first start after the rename to Discord+: a copy of the old settings
+/// folder becomes the new one. The old one stays as it was, a backup that
+/// an older version can still start from.
+fn take_over(old: &Path, new: &Path) {
+    if new.exists() || !old.is_dir() {
+        return;
+    }
+    // (Copied whole, then renamed into place, as for a test window.)
+    let partial = new.with_file_name(format!("config.{}.partial", std::process::id()));
+    if copy_settings(old, &partial).is_err() || std::fs::rename(&partial, new).is_err() {
+        let _ = std::fs::remove_dir_all(&partial);
+    }
 }
 
 /// A test window's config folder: `config-test` beside `config`. The first
@@ -69,8 +97,9 @@ fn copy_settings(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// `%LOCALAPPDATA%\RustCord\RustCord\cache` on Windows, `~/.cache/rustcord`
-/// on Linux, `~/Library/Caches/dev.RustCord.RustCord` on macOS.
+/// `%LOCALAPPDATA%\Discord+\cache` on Windows, `~/.cache/discord+` on Linux,
+/// `~/Library/Caches/Discord+` on macOS. (Not carried over from before the
+/// rename: everything in it is fetched again.)
 pub fn cache_dir() -> Option<PathBuf> {
     project().map(|d| d.cache_dir().to_path_buf())
 }
@@ -108,7 +137,7 @@ mod tests {
         let config = root.join("config");
         std::fs::create_dir_all(config.join("accounts").join("1")).unwrap();
         std::fs::create_dir_all(config.join("api-dump")).unwrap();
-        for (file, text) in [("prefs.json", "{}"), ("accounts.json", "[]"), ("accounts/1/nav.json", "{}"), ("rustcord.log", "log"), ("api-dump/0.json", "{}")] {
+        for (file, text) in [("prefs.json", "{}"), ("accounts.json", "[]"), ("accounts/1/nav.json", "{}"), ("Discord+.log", "log"), ("api-dump/0.json", "{}")] {
             std::fs::write(config.join(file), text).unwrap();
         }
 
@@ -116,7 +145,7 @@ mod tests {
         assert_eq!(dir, root.join("config-test"));
         let copied = |file: &str| dir.join(file).exists();
         assert!(copied("prefs.json") && copied("accounts.json") && copied("accounts/1/nav.json"));
-        assert!(!copied("rustcord.log") && !copied("api-dump"));
+        assert!(!copied("Discord+.log") && !copied("api-dump"));
 
         std::fs::write(dir.join("prefs.json"), r#"{"zoom":1.5}"#).unwrap();
         assert_eq!(super::test_window_config(&config), dir);
@@ -125,5 +154,28 @@ mod tests {
         let leftovers = std::fs::read_dir(&root).unwrap().count();
         let _ = std::fs::remove_dir_all(&root);
         assert_eq!((prefs.as_str(), config_prefs.as_str(), leftovers), (r#"{"zoom":1.5}"#, "{}", 2));
+    }
+
+    /// The first start as Discord+ copies the RustCord-named settings over,
+    /// leaves them be, and never copies over settings already there.
+    #[test]
+    fn the_old_settings_come_along_once() {
+        let root = std::env::temp_dir().join(format!("discordplus-take-over-{}", std::process::id()));
+        let old = root.join("RustCord").join("RustCord").join("config");
+        let new = root.join("Discord+").join("config");
+        std::fs::create_dir_all(old.join("accounts").join("1")).unwrap();
+        for (file, text) in [("prefs.json", "{}"), ("accounts.json", "[]"), ("accounts/1/nav.json", "{}"), ("rustcord.log", "log")] {
+            std::fs::write(old.join(file), text).unwrap();
+        }
+        super::take_over(&old, &new);
+        let copied = |file: &str| new.join(file).exists();
+        let all = copied("prefs.json") && copied("accounts.json") && copied("accounts/1/nav.json") && !copied("rustcord.log");
+        let kept = old.join("prefs.json").exists() && old.join("rustcord.log").exists();
+        std::fs::write(new.join("prefs.json"), r#"{"zoom":2.0}"#).unwrap();
+        super::take_over(&old, &new);
+        let prefs = std::fs::read_to_string(new.join("prefs.json")).unwrap();
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(all && kept);
+        assert_eq!(prefs, r#"{"zoom":2.0}"#);
     }
 }

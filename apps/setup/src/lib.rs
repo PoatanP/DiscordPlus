@@ -31,16 +31,19 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, FindWindowExW, GetWindowThreadProcessId, PostMessageW, RegisterWindowMessageW, SendMessageTimeoutW, SMTO_ABORTIFHUNG, WM_CLOSE};
 
 pub const APP: &str = "Discord+";
-/// What the app's settings, cache and sign-in entry are still named, from before
-/// it was called Discord+: renaming them would sign everyone out.
-const DATA: &str = "RustCord";
+/// What the app's settings and cache folders, registry key, sign-in list
+/// entry and saved logins are named (see apps/rustcord/src/paths.rs,
+/// accounts.rs and autostart.rs), and what they were named before 1.1.0. The
+/// app copies the old ones to the new names, so either may be there.
+const DATA: &str = "Discord+";
+const OLD_DATA: &str = "RustCord";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const EXE: &str = "DiscordPlus.exe";
 pub const UNINSTALLER: &str = "DiscordPlus-uninstall.exe";
 /// RustCord's home page (its repository), and what it is in one line (the
 /// repository's description): the website and comment that Installed apps
 /// and uninstaller tools show next to RustCord.
-pub const WEBSITE: &str = "https://github.com/PoatanP/Discord-";
+pub const WEBSITE: &str = "https://github.com/PoatanP/DiscordPlus";
 pub const DESCRIPTION: &str = "Lightweight native Discord client for Windows, Linux and macOS, written in Rust. No Electron, no browser engine.";
 /// RustCord's font for the installer's window (gg sans, the files the app
 /// builds in from apps/rustcord/fonts/rrsans), packed next to the programs
@@ -49,7 +52,8 @@ pub const FONT_FILES: [&str; 4] = ["rrsans.ttf", "rrsansmedium.ttf", "rrsanssemi
 const UNINSTALL_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Discord+";
 /// What the installer and RustCord both read: `AutoUpdate` (a DWORD, 0 = off;
 /// missing = on).
-const SETTINGS_KEY: &str = "Software\\RustCord";
+const SETTINGS_KEY: &str = "Software\\Discord+";
+const OLD_SETTINGS_KEY: &str = "Software\\RustCord";
 const AUTO_UPDATE: &str = "AutoUpdate";
 /// Windows' list of what starts when you sign in, where RustCord's
 /// "Automatically open RustCord when your computer starts up" puts it (a
@@ -57,12 +61,13 @@ const AUTO_UPDATE: &str = "AutoUpdate";
 /// "Disabled" marks for that list.
 const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 const STARTUP_APPROVED_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run";
-/// RustCord's Discord logins in Windows' Credential Manager: one per account,
-/// `discord-token:<id>.RustCord`, and `discord-token.RustCord` from versions
-/// with a single login (see apps/rustcord/src/accounts.rs).
+/// Discord+'s Discord logins in Windows' Credential Manager: one per account,
+/// `discord-token:<id>.Discord+` (`….RustCord` before 1.1.0), and
+/// `discord-token.RustCord` from versions with a single login (see
+/// apps/rustcord/src/accounts.rs).
 const LEGACY_LOGIN: &str = "discord-token.RustCord";
-fn login_name(id: u64) -> String {
-    format!("discord-token:{id}.RustCord")
+fn login_names(id: u64) -> [String; 2] {
+    [format!("discord-token:{id}.{DATA}"), format!("discord-token:{id}.{OLD_DATA}")]
 }
 
 /// Command-line switches both programs understand.
@@ -233,11 +238,17 @@ pub fn unregister_uninstaller() {
 /// Whether RustCord keeps itself up to date (on unless turned off, in the
 /// installer or in RustCord's Settings → About).
 pub fn auto_update() -> bool {
-    let mut value = 1u32;
-    let mut bytes = 4u32;
-    // SAFETY: a DWORD and its size in bytes.
-    let read = unsafe { RegGetValueW(HKEY_CURRENT_USER, &HSTRING::from(SETTINGS_KEY), &HSTRING::from(AUTO_UPDATE), RRF_RT_REG_DWORD, None, Some((&mut value as *mut u32).cast()), Some(&mut bytes)) };
-    read.is_err() || value != 0
+    // (The key from before 1.1.0 when there's no new one yet.)
+    for key in [SETTINGS_KEY, OLD_SETTINGS_KEY] {
+        let mut value = 1u32;
+        let mut bytes = 4u32;
+        // SAFETY: a DWORD and its size in bytes.
+        let read = unsafe { RegGetValueW(HKEY_CURRENT_USER, &HSTRING::from(key), &HSTRING::from(AUTO_UPDATE), RRF_RT_REG_DWORD, None, Some((&mut value as *mut u32).cast()), Some(&mut bytes)) };
+        if read.is_ok() {
+            return value != 0;
+        }
+    }
+    true
 }
 
 pub fn set_auto_update(on: bool) -> Result<(), String> {
@@ -286,16 +297,18 @@ fn started_program(command: &str) -> Option<PathBuf> {
 /// Take RustCord out of what Windows starts when you sign in, when its
 /// entry starts the program in `dir` (another install's entry stays).
 pub fn remove_from_startup(dir: &Path) {
-    let Some(exe) = text_value(RUN_KEY, DATA).and_then(|c| started_program(&c)) else {
-        return;
-    };
-    if !same_path(&exe, &dir.join(EXE)) {
-        return;
-    }
-    for key in [RUN_KEY, STARTUP_APPROVED_KEY] {
-        // SAFETY: removes only RustCord's own value under the user's hive.
-        unsafe {
-            let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(key), &HSTRING::from(DATA));
+    for name in [DATA, OLD_DATA] {
+        let Some(exe) = text_value(RUN_KEY, name).and_then(|c| started_program(&c)) else {
+            continue;
+        };
+        if !same_path(&exe, &dir.join(EXE)) {
+            continue;
+        }
+        for key in [RUN_KEY, STARTUP_APPROVED_KEY] {
+            // SAFETY: removes only Discord+'s own value under the user's hive.
+            unsafe {
+                let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(key), &HSTRING::from(name));
+            }
         }
     }
 }
@@ -490,17 +503,21 @@ pub fn delete_user_data() {
     // (Read before the folders that say which accounts there are go.)
     let accounts = saved_accounts(roaming.as_deref(), local.as_deref());
     for dir in [&roaming, &local].into_iter().flatten() {
-        let _ = std::fs::remove_dir_all(dir.join(DATA));
+        for name in [DATA, OLD_DATA] {
+            let _ = std::fs::remove_dir_all(dir.join(name));
+        }
     }
     // The logins belong to the real Windows profile: when %APPDATA% points
     // somewhere else (a sandbox, a test), they aren't this run's to delete.
     if let (Some(roaming), Some(real)) = (roaming, known_folder(&FOLDERID_RoamingAppData)) {
         if same_path(&roaming, &real) {
-            // SAFETY: removes only RustCord's own key.
-            unsafe {
-                let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(SETTINGS_KEY));
+            for key in [SETTINGS_KEY, OLD_SETTINGS_KEY] {
+                // SAFETY: removes only Discord+'s own keys.
+                unsafe {
+                    let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(key));
+                }
             }
-            for name in accounts.into_iter().map(login_name).chain([LEGACY_LOGIN.to_string()]) {
+            for name in accounts.into_iter().flat_map(login_names).chain([LEGACY_LOGIN.to_string()]) {
                 // SAFETY: a valid, NUL-terminated name. (One that isn't
                 // there just isn't found.)
                 unsafe {
@@ -517,13 +534,16 @@ pub fn delete_user_data() {
 fn saved_accounts(roaming: Option<&Path>, local: Option<&Path>) -> Vec<u64> {
     // (Where RustCord keeps its config and cache: see `config_dir` in
     // apps/rustcord/src/accounts.rs and `cache_root` in cache.rs.)
-    let config = roaming.map(|r| r.join(DATA).join(DATA).join("config"));
-    let cache = local.map(|l| l.join(DATA).join(DATA).join("cache"));
+    let configs = roaming.map(|r| [r.join(DATA).join("config"), r.join(OLD_DATA).join(OLD_DATA).join("config")]).into_iter().flatten();
+    let caches = local.map(|l| [l.join(DATA).join("cache"), l.join(OLD_DATA).join(OLD_DATA).join("cache")]).into_iter().flatten();
+    let folders: Vec<PathBuf> = configs.chain(caches).collect();
     let mut ids = Vec::new();
-    if let Some(list) = config.as_ref().and_then(|c| std::fs::read_to_string(c.join("accounts.json")).ok()) {
-        ids.extend(account_ids(&list));
+    for config in &folders {
+        if let Ok(list) = std::fs::read_to_string(config.join("accounts.json")) {
+            ids.extend(account_ids(&list));
+        }
     }
-    for folder in [config, cache].into_iter().flatten() {
+    for folder in folders {
         if let Ok(accounts) = std::fs::read_dir(folder.join("accounts")) {
             ids.extend(accounts.flatten().filter_map(|a| a.file_name().to_str()?.parse::<u64>().ok()));
         }
@@ -541,7 +561,7 @@ fn account_ids(list: &str) -> impl Iterator<Item = u64> + '_ {
 }
 
 /// Log every saved account out at Discord (so their tokens stop working)
-/// with `rustcord.exe --logout-all` from the install in `dir`. Waits up to
+/// with `DiscordPlus.exe --logout-all` from the install in `dir`. Waits up to
 /// 20 seconds; a PC that is offline just keeps going.
 pub fn log_out_everywhere(dir: &Path) {
     let exe = dir.join(EXE);
@@ -564,7 +584,7 @@ pub fn log_out_everywhere(dir: &Path) {
 /// can't remove the folder it runs from): %TEMP%, named after the process
 /// that made the copy.
 pub fn temp_uninstaller() -> PathBuf {
-    std::env::temp_dir().join(format!("rustcord-uninstall-{}.exe", std::process::id()))
+    std::env::temp_dir().join(format!("DiscordPlus-uninstall-{}.exe", std::process::id()))
 }
 
 /// Delete the copies earlier uninstalls left in %TEMP%. (A program can't
@@ -579,7 +599,8 @@ pub fn remove_old_uninstallers() {
         let name = file.file_name();
         let name = name.to_string_lossy();
         let path = file.path();
-        if name.starts_with("rustcord-uninstall-") && name.ends_with(".exe") && me.as_deref().is_none_or(|me| !same_path(me, &path)) {
+        // (`rustcord-uninstall-…` from before 1.1.0.)
+        if (name.starts_with("DiscordPlus-uninstall-") || name.starts_with("rustcord-uninstall-")) && name.ends_with(".exe") && me.as_deref().is_none_or(|me| !same_path(me, &path)) {
             let _ = std::fs::remove_file(path);
         }
     }
@@ -625,7 +646,21 @@ mod tests {
         ids.sort_unstable();
         ids.dedup();
         assert_eq!(ids, [98765432109876543, 123456789012345678]);
-        assert_eq!(login_name(ids[0]), "discord-token:98765432109876543.RustCord");
+        assert_eq!(login_names(ids[0]), ["discord-token:98765432109876543.Discord+".to_string(), "discord-token:98765432109876543.RustCord".to_string()]);
+    }
+
+    /// Accounts are found in the Discord+ folders and in those from before 1.1.0.
+    #[test]
+    fn saved_accounts_are_found_under_both_names() {
+        let root = std::env::temp_dir().join(format!("discordplus-setup-accounts-{}", std::process::id()));
+        let (roaming, local) = (root.join("Roaming"), root.join("Local"));
+        let new = roaming.join("Discord+").join("config");
+        std::fs::create_dir_all(&new).unwrap();
+        std::fs::write(new.join("accounts.json"), r#"{"list":[{"id":"123456789012345678"}]}"#).unwrap();
+        std::fs::create_dir_all(local.join("RustCord").join("RustCord").join("cache").join("accounts").join("98765432109876543")).unwrap();
+        let ids = saved_accounts(Some(&roaming), Some(&local));
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(ids, [98765432109876543, 123456789012345678]);
     }
 
     #[test]

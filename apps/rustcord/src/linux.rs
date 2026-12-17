@@ -265,7 +265,7 @@ fn peer_uid(stream: &UnixStream) -> Option<u32> {
 }
 
 /// Other RustCords of this user's that are running, by process id. (A
-/// program's process name is its file name, "rustcord".)
+/// program's process name is its file name: "rustcord" installed, "DiscordPlus" built.)
 fn other_rustcords(uid: u32) -> Vec<i32> {
     let me = std::process::id();
     let Ok(processes) = std::fs::read_dir("/proc") else { return Vec::new() };
@@ -274,7 +274,7 @@ fn other_rustcords(uid: u32) -> Vec<i32> {
         .filter_map(|p| p.file_name().to_str()?.parse::<u32>().ok())
         .filter(|&pid| pid != me)
         .filter(|pid| std::fs::metadata(format!("/proc/{pid}")).is_ok_and(|m| m.uid() == uid))
-        .filter(|pid| std::fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|name| name.trim_end() == "rustcord"))
+        .filter(|pid| std::fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|name| matches!(name.trim_end(), "rustcord" | "DiscordPlus")))
         .filter_map(|pid| i32::try_from(pid).ok())
         .collect()
 }

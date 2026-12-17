@@ -267,7 +267,7 @@ pub fn page_context() -> Box<WebContext> {
 }
 
 /// Removes the folder WebView2 kept next to the program before
-/// [`page_context`] (`rustcord.exe.WebView2`, about 30 MB), which only ever
+/// [`page_context`] (`DiscordPlus.exe.WebView2`, about 30 MB), which only ever
 /// held those pages' empty profile.
 pub fn remove_old_data() {
     // (Without a cache folder, or with a folder set for every WebView2,

@@ -46,18 +46,18 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// The latest published (not draft, not pre-release) release.
-const LATEST: &str = "https://api.github.com/repos/PoatanP/Discord-/releases/latest";
+const LATEST: &str = "https://api.github.com/repos/PoatanP/DiscordPlus/releases/latest";
 /// The newest published releases, betas included (for "Get beta updates").
-const RECENT: &str = "https://api.github.com/repos/PoatanP/Discord-/releases?per_page=20";
+const RECENT: &str = "https://api.github.com/repos/PoatanP/DiscordPlus/releases?per_page=20";
 /// The public page that redirects to the latest release's tag: read when the
 /// API's allowance (60 an hour per address without a login) is used up (#275),
 /// and opened by the green button of a copy that doesn't update itself.
-pub const LATEST_PAGE: &str = "https://github.com/PoatanP/Discord-/releases/latest";
+pub const LATEST_PAGE: &str = "https://github.com/PoatanP/DiscordPlus/releases/latest";
 /// Where downloads come from (nothing else is installed).
-const DOWNLOADS: &str = "https://github.com/PoatanP/Discord-/releases/download/";
-pub const RELEASES_PAGE: &str = "https://github.com/PoatanP/Discord-/releases";
+const DOWNLOADS: &str = "https://github.com/PoatanP/DiscordPlus/releases/download/";
+pub const RELEASES_PAGE: &str = "https://github.com/PoatanP/DiscordPlus/releases";
 /// Discord+'s GitHub page (Settings → About → GitHub).
-pub const REPO_PAGE: &str = "https://github.com/PoatanP/Discord-";
+pub const REPO_PAGE: &str = "https://github.com/PoatanP/DiscordPlus";
 /// The public half of RustCord's update key. A download is installed only
 /// with a `.sig` made with its secret half (`rustcord-sign` in apps/setup, run
 /// on the maintainer's PC by build-installer.cmd for the Windows installer and
@@ -731,7 +731,7 @@ fn work_dir() -> std::io::Result<PathBuf> {
     let base = std::env::temp_dir();
     let mut tries = 0;
     loop {
-        let dir = base.join(format!("rustcord-update-{:016x}", rand::thread_rng().gen::<u64>()));
+        let dir = base.join(format!("DiscordPlus-update-{:016x}", rand::thread_rng().gen::<u64>()));
         // (`create`, not `create_all`: it fails on anything already there,
         // a link included.)
         match builder.create(&dir) {
@@ -823,20 +823,30 @@ fn write_switch(file: Option<PathBuf>, on: bool) {
 
 #[cfg(windows)]
 fn registry_names() -> (Vec<u16>, Vec<u16>) {
-    let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
-    (wide("Software\\RustCord"), wide("AutoUpdate"))
+    (wide_z("Software\\Discord+"), wide_z("AutoUpdate"))
 }
 
-/// Automatic updates are on (the installer's choice, or Settings').
+#[cfg(windows)]
+fn wide_z(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(Some(0)).collect()
+}
+
+/// Automatic updates are on (the installer's choice, or Settings'; under
+/// the key from before 1.1.0 until one is saved under the new one).
 #[cfg(windows)]
 fn enabled() -> bool {
     use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
     let (key, name) = registry_names();
-    let mut value = 1u32;
-    let mut size = 4u32;
-    // SAFETY: NUL-terminated names; a DWORD and its size in bytes.
-    let read = unsafe { RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_DWORD, std::ptr::null_mut(), (&mut value as *mut u32).cast(), &mut size) };
-    read != 0 || value != 0
+    for key in [key, wide_z("Software\\RustCord")] {
+        let mut value = 1u32;
+        let mut size = 4u32;
+        // SAFETY: NUL-terminated names; a DWORD and its size in bytes.
+        let read = unsafe { RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_DWORD, std::ptr::null_mut(), (&mut value as *mut u32).cast(), &mut size) };
+        if read == 0 {
+            return value != 0;
+        }
+    }
+    true
 }
 
 #[cfg(windows)]
@@ -876,16 +886,16 @@ mod tests {
 
     #[test]
     fn the_release_page_names_the_latest_release() {
-        let r = release_at("https://github.com/PoatanP/Discord-/releases/tag/v0.4.48").unwrap();
+        let r = release_at("https://github.com/PoatanP/DiscordPlus/releases/tag/v0.4.48").unwrap();
         assert_eq!(r["tag_name"], "v0.4.48");
         let urls: Vec<&str> = r["assets"].as_array().unwrap().iter().filter_map(|a| a["browser_download_url"].as_str()).collect();
-        assert!(urls.contains(&"https://github.com/PoatanP/Discord-/releases/download/v0.4.48/DiscordPlusSetup-0.4.48.exe"));
-        assert!(urls.contains(&"https://github.com/PoatanP/Discord-/releases/download/v0.4.48/DiscordPlusSetup-0.4.48.exe.sha256"));
+        assert!(urls.contains(&"https://github.com/PoatanP/DiscordPlus/releases/download/v0.4.48/DiscordPlusSetup-0.4.48.exe"));
+        assert!(urls.contains(&"https://github.com/PoatanP/DiscordPlus/releases/download/v0.4.48/DiscordPlusSetup-0.4.48.exe.sha256"));
         // Linux and macOS update from the same page.
-        assert!(urls.contains(&"https://github.com/PoatanP/Discord-/releases/download/v0.4.48/RustCord-0.4.48-linux-x86_64.tar.gz.sig"));
-        assert!(urls.contains(&"https://github.com/PoatanP/Discord-/releases/download/v0.4.48/RustCord-0.4.48-macos-universal.dmg"));
+        assert!(urls.contains(&"https://github.com/PoatanP/DiscordPlus/releases/download/v0.4.48/RustCord-0.4.48-linux-x86_64.tar.gz.sig"));
+        assert!(urls.contains(&"https://github.com/PoatanP/DiscordPlus/releases/download/v0.4.48/RustCord-0.4.48-macos-universal.dmg"));
         // (Not redirected: no tag, no release.)
-        assert!(release_at("https://github.com/PoatanP/Discord-/releases/latest").is_none());
+        assert!(release_at("https://github.com/PoatanP/DiscordPlus/releases/latest").is_none());
         assert!(release_at("https://example.com/releases/tag/v9").is_none());
     }
     use super::{newer, release_at, signed_by, update_message, work_dir, UPDATE_KEY};
@@ -1014,11 +1024,11 @@ mod tests {
     #[test]
     fn release_pages_open_without_asking_only_when_they_are_rustcords() {
         let page = super::release_page("0.4.50-beta.1");
-        assert_eq!(page, "https://github.com/PoatanP/Discord-/releases/tag/v0.4.50-beta.1");
+        assert_eq!(page, "https://github.com/PoatanP/DiscordPlus/releases/tag/v0.4.50-beta.1");
         assert!(super::is_release_page(&page));
-        assert!(!super::is_release_page("https://github.com/PoatanP/Discord-/releases/tag/v"));
-        assert!(!super::is_release_page("https://github.com/PoatanP/Discord-/releases/tag/v1/../../../evil"));
-        assert!(!super::is_release_page("https://github.com/PoatanP/Discord-/releases/tag/v1.0?x=https://evil"));
+        assert!(!super::is_release_page("https://github.com/PoatanP/DiscordPlus/releases/tag/v"));
+        assert!(!super::is_release_page("https://github.com/PoatanP/DiscordPlus/releases/tag/v1/../../../evil"));
+        assert!(!super::is_release_page("https://github.com/PoatanP/DiscordPlus/releases/tag/v1.0?x=https://evil"));
         assert!(!super::is_release_page("https://github.com/someone/RustCord/releases/tag/v0.4.50"));
     }
 

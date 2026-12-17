@@ -13,7 +13,7 @@
 # Usage: memory-check.sh [path to rustcord] [seconds to watch]
 set -eu
 
-exe="${1:-target/release/rustcord}"
+exe="${1:-target/release/DiscordPlus}"
 secs="${2:-75}"
 
 home=$(mktemp -d)

@@ -116,6 +116,11 @@ fn main() -> eframe::Result<()> {
     #[cfg(target_os = "linux")]
     linux::init();
     diagnostics::close_other_instances();
+    // (Not from a test window: that would rename the entry of the Discord+ in use.)
+    #[cfg(windows)]
+    if std::env::var_os("RUSTCORD_KEEP_OTHERS").is_none() {
+        autostart::rename_old_entry();
+    }
     diagnostics::idle::start();
     i18n::init();
     let demo = std::env::args().any(|a| a == "--demo");
@@ -154,7 +159,7 @@ fn main() -> eframe::Result<()> {
     }
 
     let result = eframe::run_native(
-        "RustCord",
+        "Discord+",
         options,
         Box::new(move |cc| {
             #[cfg(target_os = "linux")]

@@ -53,8 +53,8 @@ fn main() {
     let manifest_dir = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default());
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap_or_default());
-        resources(&out, &manifest_dir, "rustcord-setup", "Discord+ Setup");
-        resources(&out, &manifest_dir, "rustcord-uninstall", "Discord+ Uninstaller");
+        resources(&out, &manifest_dir, "DiscordPlusSetup", "Discord+ Setup");
+        resources(&out, &manifest_dir, "DiscordPlus-uninstall", "Discord+ Uninstaller");
         // Windows looks for a program's DLLs in the program's own folder first. An
         // installer runs from Downloads, where anything may have been saved next
         // to it under a system DLL's name: have the DLLs this program links to

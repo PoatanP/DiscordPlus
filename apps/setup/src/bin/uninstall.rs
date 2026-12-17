@@ -1,10 +1,10 @@
-//! rustcord-uninstall.exe: removes what the installer put in place (the
+//! DiscordPlus-uninstall.exe: removes what the installer put in place (the
 //! program's files, the shortcuts and the Installed apps entry), closing
 //! RustCord first if it is open. Settings and the saved login are left alone
 //! unless the user ticks the box (or a script passes `--delete-data`); then
 //! every saved account is also logged out at Discord, so no token outlives it.
 //!
-//!   rustcord-uninstall.exe /S [--delete-data]
+//!   DiscordPlus-uninstall.exe /S [--delete-data]
 //!
 //! A program can't delete the folder it runs from, so the copy in the install
 //! folder hands over to a copy of itself in %TEMP%, which does the removing.
