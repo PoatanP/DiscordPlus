@@ -46,17 +46,17 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// The latest published (not draft, not pre-release) release.
-const LATEST: &str = "https://api.github.com/repos/VRonGitHub/RustCord/releases/latest";
+const LATEST: &str = "https://api.github.com/repos/PoatanP/Discord-/releases/latest";
 /// The newest published releases, betas included (for "Get beta updates").
-const RECENT: &str = "https://api.github.com/repos/VRonGitHub/RustCord/releases?per_page=20";
+const RECENT: &str = "https://api.github.com/repos/PoatanP/Discord-/releases?per_page=20";
 /// The public page that redirects to the latest release's tag: read when the
 /// API's allowance (60 an hour per address without a login) is used up (#275),
 /// and opened by the green button of a copy that doesn't update itself.
-pub const LATEST_PAGE: &str = "https://github.com/VRonGitHub/RustCord/releases/latest";
+pub const LATEST_PAGE: &str = "https://github.com/PoatanP/Discord-/releases/latest";
 /// Where downloads come from (nothing else is installed).
-const DOWNLOADS: &str = "https://github.com/VRonGitHub/RustCord/releases/download/";
-pub const RELEASES_PAGE: &str = "https://github.com/VRonGitHub/RustCord/releases";
-/// RustCord's GitHub page (Settings → About → GitHub).
+const DOWNLOADS: &str = "https://github.com/PoatanP/Discord-/releases/download/";
+pub const RELEASES_PAGE: &str = "https://github.com/PoatanP/Discord-/releases";
+/// The original RustCord, which Discord+ is a fork of (Settings → About → GitHub).
 pub const REPO_PAGE: &str = "https://github.com/VRonGitHub/RustCord";
 /// The public half of RustCord's update key. A download is installed only
 /// with a `.sig` made with its secret half (`rustcord-sign` in apps/setup, run
@@ -876,16 +876,16 @@ mod tests {
 
     #[test]
     fn the_release_page_names_the_latest_release() {
-        let r = release_at("https://github.com/VRonGitHub/RustCord/releases/tag/v0.4.48").unwrap();
+        let r = release_at("https://github.com/PoatanP/Discord-/releases/tag/v0.4.48").unwrap();
         assert_eq!(r["tag_name"], "v0.4.48");
         let urls: Vec<&str> = r["assets"].as_array().unwrap().iter().filter_map(|a| a["browser_download_url"].as_str()).collect();
-        assert!(urls.contains(&"https://github.com/VRonGitHub/RustCord/releases/download/v0.4.48/RustCordSetup-0.4.48.exe"));
-        assert!(urls.contains(&"https://github.com/VRonGitHub/RustCord/releases/download/v0.4.48/RustCordSetup-0.4.48.exe.sha256"));
+        assert!(urls.contains(&"https://github.com/PoatanP/Discord-/releases/download/v0.4.48/RustCordSetup-0.4.48.exe"));
+        assert!(urls.contains(&"https://github.com/PoatanP/Discord-/releases/download/v0.4.48/RustCordSetup-0.4.48.exe.sha256"));
         // Linux and macOS update from the same page.
-        assert!(urls.contains(&"https://github.com/VRonGitHub/RustCord/releases/download/v0.4.48/RustCord-0.4.48-linux-x86_64.tar.gz.sig"));
-        assert!(urls.contains(&"https://github.com/VRonGitHub/RustCord/releases/download/v0.4.48/RustCord-0.4.48-macos-universal.dmg"));
+        assert!(urls.contains(&"https://github.com/PoatanP/Discord-/releases/download/v0.4.48/RustCord-0.4.48-linux-x86_64.tar.gz.sig"));
+        assert!(urls.contains(&"https://github.com/PoatanP/Discord-/releases/download/v0.4.48/RustCord-0.4.48-macos-universal.dmg"));
         // (Not redirected: no tag, no release.)
-        assert!(release_at("https://github.com/VRonGitHub/RustCord/releases/latest").is_none());
+        assert!(release_at("https://github.com/PoatanP/Discord-/releases/latest").is_none());
         assert!(release_at("https://example.com/releases/tag/v9").is_none());
     }
     use super::{newer, release_at, signed_by, update_message, work_dir, UPDATE_KEY};
@@ -1014,11 +1014,11 @@ mod tests {
     #[test]
     fn release_pages_open_without_asking_only_when_they_are_rustcords() {
         let page = super::release_page("0.4.50-beta.1");
-        assert_eq!(page, "https://github.com/VRonGitHub/RustCord/releases/tag/v0.4.50-beta.1");
+        assert_eq!(page, "https://github.com/PoatanP/Discord-/releases/tag/v0.4.50-beta.1");
         assert!(super::is_release_page(&page));
-        assert!(!super::is_release_page("https://github.com/VRonGitHub/RustCord/releases/tag/v"));
-        assert!(!super::is_release_page("https://github.com/VRonGitHub/RustCord/releases/tag/v1/../../../evil"));
-        assert!(!super::is_release_page("https://github.com/VRonGitHub/RustCord/releases/tag/v1.0?x=https://evil"));
+        assert!(!super::is_release_page("https://github.com/PoatanP/Discord-/releases/tag/v"));
+        assert!(!super::is_release_page("https://github.com/PoatanP/Discord-/releases/tag/v1/../../../evil"));
+        assert!(!super::is_release_page("https://github.com/PoatanP/Discord-/releases/tag/v1.0?x=https://evil"));
         assert!(!super::is_release_page("https://github.com/someone/RustCord/releases/tag/v0.4.50"));
     }
 

@@ -8,7 +8,6 @@ name: Linux build
 on:
   push:
     branches: [main, linux]
-    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 

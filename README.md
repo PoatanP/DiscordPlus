@@ -1,3 +1,10 @@
+> [!IMPORTANT]
+> **This is Discord+, an unofficial personal fork of [RustCord](https://github.com/VRonGitHub/RustCord) by VRonGitHub.**
+> It adds a Customize page (wallpapers, fonts, saved looks) and a Shift message toolbar, turns
+> FakeNitro on, and removes the Nitro and shop pages. Get it from
+> [this repository's releases](https://github.com/PoatanP/Discord-/releases).
+> Everything below is RustCord's own README: its download links are for the original RustCord.
+
 <div align="center">
 
 <img src="apps/rustcord/assets/rustcord.svg" width="128" alt="RustCord logo">
