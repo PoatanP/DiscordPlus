@@ -4,6 +4,7 @@
 use super::button::{Button, Size};
 use super::settings::{note, secondary_button, section, side_row};
 use super::ui_theme::UiTheme;
+use super::settings::marks_slider;
 use super::voice_menu::{slider_row, slider_row_fmt};
 use crate::app::RustCord;
 use crate::features::LocalPrefs;
@@ -13,6 +14,15 @@ use eframe::egui::{self, Align, Color32, Frame, Layout, RichText, TextEdit, Ui};
 /// Starts the name a file from this PC goes by among the wallpapers
 /// (`look:<blur>:<path>`). A theme can't name one: its are https:// only.
 pub const LOCAL: &str = "look:";
+
+/// `LocalPrefs::theme_color` with your own gradient (Background Gradient) on.
+pub const CUSTOM_GRADIENT: &str = "custom";
+
+/// Most colours a gradient takes (Discord's custom themes stop at 5 too).
+const GRADIENT_MAX: usize = 5;
+
+/// The text sizes the channel list offers (px), as Accessibility's chat ones.
+const TEXT_SIZES: [f32; 7] = [12.0, 14.0, 15.0, 16.0, 18.0, 20.0, 24.0];
 
 /// The middle of the corners slider: every corner as RustCord draws it.
 const CORNERS_NORMAL: f32 = 50.0;
@@ -34,15 +44,43 @@ pub struct Look {
     pub font: Option<String>,
     /// 0 square, 50 as RustCord draws them, 100 as round as they go.
     pub corners: f32,
+    /// Your own background gradient, shown while the colour theme is
+    /// [`CUSTOM_GRADIENT`]: its colours in order, its direction (CSS degrees)
+    /// and how strongly it shows through (Discord's base mix, 0–100).
+    pub gradient: Vec<[u8; 3]>,
+    pub gradient_angle: f32,
+    pub gradient_strength: f32,
+    /// Channel list text sizes (px): text channels and threads, voice
+    /// channels, and the people in voice channels.
+    pub text_channel_size: f32,
+    pub voice_channel_size: f32,
+    pub voice_user_size: f32,
 }
 
 impl Default for Look {
     fn default() -> Self {
-        Self { accent: None, wallpaper: None, dim: 30.0, blur: 0.0, font: None, corners: CORNERS_NORMAL }
+        Self {
+            accent: None,
+            wallpaper: None,
+            dim: 30.0,
+            blur: 0.0,
+            font: None,
+            corners: CORNERS_NORMAL,
+            gradient: vec![[0x58, 0x65, 0xf2], [0xeb, 0x45, 0x9e]],
+            gradient_angle: 135.0,
+            gradient_strength: 85.0,
+            text_channel_size: 16.0,
+            voice_channel_size: 16.0,
+            voice_user_size: 14.0,
+        }
     }
 }
 
 impl Look {
+    pub fn gradient_colors(&self) -> Vec<Color32> {
+        self.gradient.iter().map(|&[r, g, b]| Color32::from_rgb(r, g, b)).collect()
+    }
+
     pub fn wallpaper_key(&self) -> Option<String> {
         self.wallpaper.as_ref().map(|path| format!("{LOCAL}{:.0}:{path}", self.blur.clamp(0.0, 100.0)))
     }
@@ -259,7 +297,10 @@ impl RustCord {
             note(ui, t, "This colour is light, so the white text on buttons will be hard to read.");
         }
 
-        section(ui, t, 1, "Wallpaper");
+        section(ui, t, 1, "Background Gradient");
+        (apply, save) = self.gradient_editor(ui, t, apply, save);
+
+        section(ui, t, 2, "Wallpaper");
         note(ui, t, "A picture, GIF or video from this PC behind all of Discord+, in place of a theme's own. Videos play without sound, and everything stands still while Discord+ isn't in front.");
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
@@ -293,7 +334,7 @@ impl RustCord {
             save |= blurred || done;
         }
 
-        section(ui, t, 2, "Font");
+        section(ui, t, 3, "Font");
         let added = egui::Id::new("customize_font_added");
         if secondary_button(ui, t, "Add a Font File…").clicked() {
             let dialog = rfd::FileDialog::new().set_title(crate::i18n::tr("Add a Font File")).add_filter(crate::i18n::tr("Fonts"), &crate::system_fonts::EXTS);
@@ -341,7 +382,7 @@ impl RustCord {
             None => note(ui, t, "Looking for the fonts on this PC…"),
         }
 
-        section(ui, t, 3, "Corners");
+        section(ui, t, 4, "Corners");
         let corners = &mut self.prefs.look.corners;
         let label = |v: f32| if v == CORNERS_NORMAL { crate::i18n::tr("Normal").to_string() } else { format!("{v:.0}%") };
         save |= slider_row_fmt(ui, t, egui::Id::new("customize_corners"), "Square to round", corners, 100.0, label).1;
@@ -350,7 +391,22 @@ impl RustCord {
             *corners = CORNERS_NORMAL;
         }
 
-        section(ui, t, 4, "Saved Looks");
+        section(ui, t, 5, "Channel Text Size");
+        note(ui, t, "How big channel names are in the channel list. Chat text has its own size under Accessibility.");
+        for (title, size, normal) in [
+            ("Text channels", &mut self.prefs.look.text_channel_size, 16.0),
+            ("Voice channels", &mut self.prefs.look.voice_channel_size, 16.0),
+            ("People in voice channels", &mut self.prefs.look.voice_user_size, 14.0),
+        ] {
+            let at = TEXT_SIZES.iter().position(|s| (s - *size).abs() < 0.5).or_else(|| TEXT_SIZES.iter().position(|s| *s == normal)).unwrap_or(3);
+            let desc = crate::i18n::trf("Default: {n}px", &[("n", &normal)]);
+            if let Some(i) = marks_slider(ui, t, title, &desc, &["12px", "14px", "15px", "16px", "18px", "20px", "24px"], at) {
+                *size = TEXT_SIZES[i];
+                save = true;
+            }
+        }
+
+        section(ui, t, 6, "Saved Looks");
         note(ui, t, "Keeps everything on this page with the theme it's on. Themes from .css files and QuickCSS aren't part of a look.");
         let name_id = egui::Id::new("customize_look_name");
         let mut name: String = ui.data(|d| d.get_temp(name_id)).unwrap_or_default();
@@ -411,6 +467,72 @@ impl RustCord {
             self.apply_theme();
         }
     }
+
+    /// Customize → Background Gradient: your own colour theme, made like
+    /// Discord's custom one. Changing it turns it on.
+    fn gradient_editor(&mut self, ui: &mut Ui, t: &Theme, mut apply: bool, mut save: bool) -> (bool, bool) {
+        note(ui, t, "Make your own colour theme: pick up to five colours and which way they run. Discord+ tints its panels and text to match, like the premade colour themes under Appearance.");
+        let on = self.prefs.theme_color.as_deref() == Some(CUSTOM_GRADIENT);
+        let mut changed = false;
+        // The gradient as it'll be laid over the window.
+        let look = &self.prefs.look;
+        let g = crate::style::Gradient::even(&look.gradient_colors(), look.gradient_angle);
+        let stops: Vec<(f32, Color32)> = g.stops.iter().map(|&(c, at)| (at, c)).collect();
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width().min(480.0), 96.0), egui::Sense::hover());
+        super::gradient::rounded_rect(ui.painter(), rect, 8.0, look.gradient_angle, &stops);
+        ui.add_space(12.0);
+
+        let count = self.prefs.look.gradient.len();
+        let mut remove = None;
+        for (i, rgb) in self.prefs.look.gradient.iter_mut().enumerate() {
+            let title = crate::i18n::trf("Colour {n}", &[("n", &(i + 1))]);
+            side_row(ui, t, &title, "", false, 200.0, |ui| {
+                ui.spacing_mut().interact_size = egui::vec2(56.0, 32.0);
+                changed |= egui::color_picker::color_edit_button_srgb(ui, rgb).changed();
+                if count > 2 && Button::secondary("Remove").size(Size::Sm).show(ui, t).clicked() {
+                    remove = Some(i);
+                }
+            });
+            ui.add_space(4.0);
+        }
+        if let Some(i) = remove {
+            self.prefs.look.gradient.remove(i);
+            changed = true;
+        }
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            if count < GRADIENT_MAX && secondary_button(ui, t, "Add a Colour").clicked() {
+                // The last colour again, to change from there.
+                let last = self.prefs.look.gradient.last().copied().unwrap_or([0x58, 0x65, 0xf2]);
+                self.prefs.look.gradient.push(last);
+                changed = true;
+            }
+            if on {
+                if secondary_button(ui, t, "Turn Off").clicked() {
+                    self.prefs.theme_color = Some("none".into());
+                    (apply, save) = (true, true);
+                }
+            } else if Button::primary("Use This Gradient").size(Size::Sm).show(ui, t).clicked() {
+                changed = true;
+            }
+        });
+        ui.add_space(8.0);
+        let id = egui::Id::new("customize_gradient");
+        let (moved, done) = slider_row_fmt(ui, t, id.with("angle"), "Direction", &mut self.prefs.look.gradient_angle, 360.0, |v| format!("{v:.0}°"));
+        let (moved2, done2) = slider_row(ui, t, id.with("strength"), "Gradient strength", &mut self.prefs.look.gradient_strength, 100.0);
+        if changed || moved || moved2 {
+            self.prefs.theme_color = Some(CUSTOM_GRADIENT.into());
+            apply = true;
+        }
+        save |= changed || done || done2;
+        if !on {
+            note(ui, t, "Off. Changing it, or Use This Gradient, puts it on in place of the colour theme you have now.");
+        } else if self.prefs.look.wallpaper.is_some() {
+            note(ui, t, "Your wallpaper shows behind the panels; the gradient tints them.");
+        }
+        (apply, save)
+    }
 }
 
 #[cfg(test)]
@@ -469,6 +591,10 @@ mod tests {
         let prefs: LocalPrefs = serde_json::from_str(r#"{"zoom":1.5}"#).unwrap();
         assert_eq!((prefs.zoom, prefs.look), (1.5, Look::default()));
         assert!(prefs.looks.is_empty());
+        // A look saved before the gradient and channel sizes gets their defaults.
+        let prefs: LocalPrefs = serde_json::from_str(r#"{"look":{"accent":[1,2,3],"corners":10}}"#).unwrap();
+        assert_eq!((prefs.look.text_channel_size, prefs.look.voice_user_size, prefs.look.gradient.len()), (16.0, 14.0, 2));
+        assert_eq!(prefs.look.accent, Some([1, 2, 3]));
     }
 
     #[test]

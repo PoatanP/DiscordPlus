@@ -464,6 +464,7 @@ struct RowExtras {
     marks_w: f32,
     /// A voice channel with a call going on: Discord's green speaker.
     live: bool,
+    voice: bool,
 }
 
 /// Room Rencord's marks take after a channel's name.
@@ -482,6 +483,8 @@ pub(super) struct RowRight {
     marks_w: f32,
     /// See [`RowExtras::live`].
     live: bool,
+    /// A voice channel: its name in the voice channel text size.
+    voice: bool,
 }
 
 struct RowOut {
@@ -497,7 +500,7 @@ fn channel_row_ex(ui: &mut Ui, t: &Theme, selected: bool, unread: bool, muted: b
     // Private channels get Discord's locked icon (# / speaker with a padlock).
     let icon_text = if ex.private { super::locked_icon(icon_text) } else { icon_text };
     let buttons = ex.can_edit as u8 + ex.can_invite as u8;
-    let right = RowRight { buttons, users: ex.users, marks_w: ex.marks_w, live: ex.live };
+    let right = RowRight { buttons, users: ex.users, marks_w: ex.marks_w, live: ex.live, voice: ex.voice };
     let (resp, marks) = channel_row(ui, t, selected, unread, muted, mentions, icon_text, name, right);
     let r = resp.rect;
     let inner = Rect::from_min_max(pos2(r.left() + 8.0, r.top() + 1.0), pos2(r.right() - 8.0, r.bottom() - 1.0));
@@ -531,7 +534,9 @@ fn channel_row_ex(ui: &mut Ui, t: &Theme, selected: bool, unread: bool, muted: b
 /// "…" before it, like Discord's. Also gives where Rencord marks go: after
 /// the name, before the badge, the user count or the hover buttons.
 pub(super) fn channel_row(ui: &mut Ui, t: &Theme, selected: bool, unread: bool, muted: bool, mentions: u32, icon_text: &str, name: &str, right: RowRight) -> (Response, Rect) {
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), super::dense(34.0)), Sense::click());
+    let size = super::text_size(if right.voice { &super::VOICE_CHANNEL_TEXT } else { &super::TEXT_CHANNEL_TEXT });
+    // (Taller rows for text past Discord's 16 px.)
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), super::dense(34.0 + (size - 16.0).max(0.0))), Sense::click());
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     super::a11y(&resp, egui::WidgetType::Button, name);
     let inner = Rect::from_min_max(pos2(rect.left() + 8.0, rect.top() + 1.0), pos2(rect.right() - 8.0, rect.bottom() - 1.0));
@@ -573,9 +578,9 @@ pub(super) fn channel_row(ui: &mut Ui, t: &Theme, selected: bool, unread: bool, 
         painter.text(pos2(inner.left() + 10.0, inner.center().y), Align2::LEFT_CENTER, icon_text, FontId::proportional(16.0), icon_c);
     }
     let font = if unread && !muted {
-        bold_font(16.0)
+        bold_font(size)
     } else {
-        crate::style::medium(16.0)
+        crate::style::medium(size)
     };
     let show_buttons = right.buttons > 0 && (selected || ui.rect_contains_pointer(rect));
     let mentions = if show_buttons { 0 } else { mentions };
@@ -662,7 +667,8 @@ impl UserLimitPill {
 /// A thread under its channel: Discord's "spine" down the left with an elbow
 /// into the row, the name in the channel font. `last`: the spine ends here.
 fn thread_row(ui: &mut Ui, t: &Theme, selected: bool, unread: bool, muted: bool, mentions: u32, name: &str, last: bool) -> Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), super::dense(34.0)), Sense::click());
+    let size = super::text_size(&super::TEXT_CHANNEL_TEXT);
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), super::dense(34.0 + (size - 16.0).max(0.0))), Sense::click());
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     super::a11y(&resp, egui::WidgetType::Button, name);
     let inner = Rect::from_min_max(pos2(rect.left() + 36.0, rect.top() + 1.0), pos2(rect.right() - 8.0, rect.bottom() - 1.0));
@@ -691,7 +697,7 @@ fn thread_row(ui: &mut Ui, t: &Theme, selected: bool, unread: bool, muted: bool,
     } else {
         t.channel_default
     };
-    let font = if unread && !muted { bold_font(16.0) } else { crate::style::medium(16.0) };
+    let font = if unread && !muted { bold_font(size) } else { crate::style::medium(size) };
     let name_x = inner.left() + 8.0;
     let max_x = inner.right() - if mentions > 0 { 30.0 } else { 4.0 };
     let name = super::elide_text_emoji(ui, name, &font, max_x - name_x);
@@ -2128,6 +2134,7 @@ impl RustCord {
                         users,
                         marks_w: if nsfw_tag { NSFW_TAG_W } else { 0.0 } + if typing.is_some() { TYPING_DOTS_W } else { 0.0 },
                         live: ch.is_some_and(|c| self.store.voice_is_live(c)),
+                        voice: channel_kind::is_voice(*kind),
                     };
                     let mut out = channel_row_ex(ui, t, selected, unread, muted, mentions, glyph, name, ex);
                     // (A pinned channel isn't dragged: Discord's list doesn't move it either.)
@@ -2270,7 +2277,8 @@ impl RustCord {
                             let nick = self.store.members.get(&(gid, uid)).and_then(|m| m.nick.clone());
                             // (Empty until their name arrives: a stand-in bar meanwhile.)
                             let uname = nick.or_else(|| user.as_ref().map(|u| u.display_name().to_string())).unwrap_or_default();
-                            let (r, vresp) = ui.allocate_exact_size(vec2(ui.available_width(), super::dense(32.0)), Sense::click());
+                            let user_size = super::text_size(&super::VOICE_USER_TEXT);
+                            let (r, vresp) = ui.allocate_exact_size(vec2(ui.available_width(), super::dense(32.0 + (user_size - 14.0).max(0.0))), Sense::click());
                             let vresp = vresp.on_hover_cursor(egui::CursorIcon::PointingHand);
                             let vresp = if movable { vresp.interact(Sense::drag()) } else { vresp };
                             if movable && drag_began(ui, &vresp) {
@@ -2321,7 +2329,7 @@ impl RustCord {
                             if uname.is_empty() {
                                 super::chat_placeholder::name_bar(ui, pos2(av.right() + 8.0, r.center().y), 72.0, t.text_normal);
                             } else {
-                                super::paint_text_emoji(ui, &p, pos2(av.right() + 8.0, r.center().y), &uname, FontId::proportional(14.0), fg);
+                                super::paint_text_emoji(ui, &p, pos2(av.right() + 8.0, r.center().y), &uname, FontId::proportional(user_size), fg);
                             }
                             if flags.streaming && vresp.hovered() && self.member_drag.is_none() {
                                 stream_hover = Some((uid, *id, pos2(ui.max_rect().right() + 8.0, row.top() - 40.0), r));

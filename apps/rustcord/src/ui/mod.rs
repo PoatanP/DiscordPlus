@@ -960,6 +960,16 @@ pub fn chat_text() -> f32 {
     f32::from_bits(CHAT_TEXT.load(std::sync::atomic::Ordering::Relaxed))
 }
 
+/// Channel list text sizes in px (Customize → Channel Text Size): text
+/// channels and threads, voice channels, and the people in a voice channel.
+pub static TEXT_CHANNEL_TEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(16.0f32.to_bits());
+pub static VOICE_CHANNEL_TEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(16.0f32.to_bits());
+pub static VOICE_USER_TEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(14.0f32.to_bits());
+
+pub fn text_size(size: &std::sync::atomic::AtomicU32) -> f32 {
+    f32::from_bits(size.load(std::sync::atomic::Ordering::Relaxed))
+}
+
 /// URI to draw a GIF with: the frame the shared player (`video`) is on while
 /// animations play, its first frame while they don't or until it's decoded.
 /// Anything that isn't a GIF comes back as it is. (A GIF's bare address

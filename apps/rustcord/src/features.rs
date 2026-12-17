@@ -971,6 +971,9 @@ pub fn apply_prefs(prefs: &LocalPrefs) {
     crate::ui::REDUCED_MOTION.store(reduced, Relaxed);
     crate::ui::motion::ENABLED.store(prefs.open_animations, Relaxed);
     crate::ui::CHAT_TEXT.store(prefs.chat_font_size.clamp(12.0, 24.0).to_bits(), Relaxed);
+    crate::ui::TEXT_CHANNEL_TEXT.store(prefs.look.text_channel_size.clamp(10.0, 24.0).to_bits(), Relaxed);
+    crate::ui::VOICE_CHANNEL_TEXT.store(prefs.look.voice_channel_size.clamp(10.0, 24.0).to_bits(), Relaxed);
+    crate::ui::VOICE_USER_TEXT.store(prefs.look.voice_user_size.clamp(10.0, 24.0).to_bits(), Relaxed);
     crate::ui::GROUP_SPACING.store(prefs.group_spacing.clamp(0.0, 24.0).to_bits(), Relaxed);
     crate::ui::UNDERLINE_LINKS.store(prefs.underline_links, Relaxed);
     crate::ui::SWITCH_ICONS.store(prefs.switch_icons, Relaxed);

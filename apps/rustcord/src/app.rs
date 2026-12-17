@@ -4571,6 +4571,9 @@ impl RustCord {
             } else if self.prefs.theme_color.as_deref() == Some(crate::rgb::CHOICE) {
                 let phase = self.rgb.phase();
                 self.theme = self.theme.clone().with_turning_theme(&crate::rgb::gradient(phase), crate::rgb::accent(phase), crate::rgb::ANGLE, crate::rgb::BASE_MIX);
+            } else if self.prefs.theme_color.as_deref() == Some(crate::ui::customize::CUSTOM_GRADIENT) {
+                let look = &self.prefs.look;
+                self.theme = self.theme.clone().with_client_theme(&look.gradient_colors(), look.gradient_angle, look.gradient_strength.clamp(0.0, 100.0));
             } else if self.prefs.theme_color.is_none() && !colors.is_empty() {
                 // (Without a base mix in the settings: 85, what Discord gives this theme.)
                 self.theme = self.theme.clone().with_client_theme(&colors, self.client_theme.angle, self.client_theme.base_mix.unwrap_or(85.0));

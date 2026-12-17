@@ -493,7 +493,7 @@ pub(super) fn related(ui: &mut Ui, t: &Theme, icon_name: &str, title: &str, desc
 }
 
 /// Discord's slider with marks. Returns the mark picked, when it changed.
-fn marks_slider(ui: &mut Ui, t: &Theme, title: &str, desc: &str, marks: &[&str], at: usize) -> Option<usize> {
+pub(super) fn marks_slider(ui: &mut Ui, t: &Theme, title: &str, desc: &str, marks: &[&str], at: usize) -> Option<usize> {
     let (title, desc) = (crate::i18n::tr(title), crate::i18n::tr(desc));
     ui.label(RichText::new(title).font(crate::style::medium(16.0)).color(t.header_primary));
     if !desc.is_empty() {
@@ -629,7 +629,7 @@ const NAV: &[(&str, &[Page])] = &[
         "Discord+",
         &[
             page(SettingsTab::Plugins, "Rencord Plugins", icon::PLUGIN, &[]),
-            page(SettingsTab::Customize, "Customize", "appearance", &["Accent Colour", "Wallpaper", "Font", "Corners", "Saved Looks"]),
+            page(SettingsTab::Customize, "Customize", "appearance", &["Accent Colour", "Background Gradient", "Wallpaper", "Font", "Corners", "Channel Text Size", "Saved Looks"]),
             page(SettingsTab::Themes, "Themes", "appearance", &[]),
             page(SettingsTab::ProcessViewer, "Process Viewer", "developer", &[]),
             page(SettingsTab::Experimental, "Experimental", "experimental", &[]),
@@ -2122,7 +2122,17 @@ impl RustCord {
             if rgb_swatch(ui, t, choice.as_deref() == Some(crate::rgb::CHOICE)).clicked() {
                 new_choice = Some(Some(crate::rgb::CHOICE.into()));
             }
+            // Your own (Customize → Background Gradient).
+            let look = &self.prefs.look;
+            let mine = crate::style::Gradient::even(&look.gradient_colors(), look.gradient_angle);
+            let custom = super::customize::CUSTOM_GRADIENT;
+            if color_swatch(ui, t, Some(&mine), plain, choice.as_deref() == Some(custom), "Your own gradient").clicked() {
+                new_choice = Some(Some(custom.into()));
+            }
         });
+        if related(ui, t, "appearance", "Make Your Own Gradient", "Pick its colours and direction under Customize") {
+            self.go_settings(SettingsTab::Customize);
+        }
         if let Some(c) = new_choice {
             self.prefs.theme_color = c;
             crate::features::save_prefs(self.config_dir.as_deref(), &self.prefs);
