@@ -2,10 +2,10 @@
 
 ## Serein
 
-Parts of RustCord are adapted from [Serein](https://github.com/ViceVerse-cz/Serein)
+Parts of Discord+ are adapted from [Serein](https://github.com/ViceVerse-cz/Serein)
 (commit a0e72cc), used under its MIT license (Serein is MIT OR Apache-2.0):
 
-| RustCord file | Adapted from |
+| Discord+ file | Adapted from |
 | --- | --- |
 | `crates/discord/src/fingerprint.rs` | `crates/client-core/src/fingerprint.rs` |
 | `crates/discord/src/settings_proto.rs` | `crates/discord-protocol/src/guild_folders.rs`, `activity_sharing.rs` |
@@ -204,9 +204,9 @@ licence. Screen capture uses [windows-capture](https://github.com/NiiightmareXD/
 
 ## BoringSSL
 
-RustCord's connection to Discord (`crates/discord`: the API and the gateway) is made with
+Discord+'s connection to Discord (`crates/discord`: the API and the gateway) is made with
 [BoringSSL](https://boringssl.googlesource.com/boringssl), Google's TLS library, the one Chrome
-uses, so that the connection looks like the browser RustCord names. It is compiled from source by
+uses, so that the connection looks like the browser Discord+ names. It is compiled from source by
 the [btls-sys](https://github.com/0x676e67/btls) 0.5.6 crate and used through
 [wreq](https://github.com/0x676e67/wreq) 0.16.5 and wreq-util 0.2.1 (all Apache-2.0).
 BoringSSL is under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0); its
@@ -232,7 +232,7 @@ The platform logos directly in `apps/rustcord/assets/connections/` (the `.svg` f
 beside profile connections and in "Member Since") are from [Simple Icons](https://simpleicons.org)
 13.21.0, released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
 (Its `add/` and `tile/` folders are covered under "Discord's artwork and fonts" below.)
-The logos themselves remain trademarks of their owners; RustCord only uses them
+The logos themselves remain trademarks of their owners; Discord+ only uses them
 to say which service an account is on, as Discord does.
 
 ## eframe, egui_glow, egui-winit and epaint
@@ -261,8 +261,8 @@ each folder), changed so text looks as it does in Chrome and so the window costs
 
 ## Discord's artwork and fonts
 
-RustCord reproduces Discord's interface, and these files are Discord's (or its licensors')
-own work. They are **not** covered by RustCord's licence and no licence to them
+Discord+ reproduces Discord's interface, and these files are Discord's (or its licensors')
+own work. They are **not** covered by Discord+'s licence and no licence to them
 is granted here:
 
 - `apps/rustcord/fonts/discord-icons.ttf` and `fonts/discord-icons-src/discord_icons.json`:
@@ -274,6 +274,6 @@ is granted here:
   under the SIL Open Font License 1.1 (their name tables credit the original designers);
   `dns17-Pricedown.otf` is a commercial Typodermic font.
 
-RustCord's own logo (`apps/rustcord/assets/rustcord.*`, `icon-256.png`) is under RustCord's
-licence. Emoji images and Discord's notification sounds are not in the repository: they are
+Discord+'s logo (`apps/rustcord/assets/rustcord.*`, `icon-256.png`) is a recoloured version of
+Discord's logo, a trademark of Discord Inc., and isn't covered by the licence either. Emoji images and Discord's notification sounds are not in the repository: they are
 loaded from jsDelivr and discord.com when needed.

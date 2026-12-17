@@ -38,8 +38,8 @@ fn main() {
         let Some(dir) = me.parent().map(|p| p.to_path_buf()) else { std::process::exit(1) };
         let mut delete_data = opts.delete_data;
         if !opts.silent {
-            let running = if running_from(&dir).is_empty() { String::new() } else { format!("\n\n{}", tr("RustCord is open and will be closed first.")) };
-            let page = Page::new(Icon::App, tr("Remove RustCord?"), format!("{}{running}", tr("This removes RustCord and its shortcuts from this computer.")))
+            let running = if running_from(&dir).is_empty() { String::new() } else { format!("\n\n{}", tr("Discord+ is open and will be closed first.")) };
+            let page = Page::new(Icon::App, tr("Remove Discord+?"), format!("{}{running}", tr("This removes Discord+ and its shortcuts from this computer.")))
                 .toggle(1, tr("Also delete my data"), tr("Settings, cache and saved logins, which are logged out too"), delete_data)
                 .button(REMOVE, tr("Remove"))
                 .button(CANCEL, tr("Cancel"))
@@ -51,7 +51,7 @@ fn main() {
             delete_data = toggles.first().copied().unwrap_or(false);
             // A debug build can show its windows without removing anything.
             if cfg!(debug_assertions) && std::env::var_os("RUSTCORD_SETUP_PREVIEW").is_some() {
-                info(tr("RustCord was removed"), tr("Your settings and login are kept, in case you install it again."));
+                info(tr("Discord+ was removed"), tr("Your settings and login are kept, in case you install it again."));
                 return;
             }
         }
@@ -64,7 +64,7 @@ fn main() {
         let temp = temp_uninstaller();
         if let Err(e) = std::fs::copy(&me, &temp) {
             if !opts.silent {
-                error(tr("RustCord wasn't removed"), &trf("Couldn't start removing it: {e}", &[("e", &e.to_string())]));
+                error(tr("Discord+ wasn't removed"), &trf("Couldn't start removing it: {e}", &[("e", &e.to_string())]));
             }
             std::process::exit(1);
         }
@@ -99,7 +99,7 @@ fn main() {
         }
         if attempt < 20 || opts.silent {
             std::thread::sleep(std::time::Duration::from_millis(250));
-        } else if !retry(tr("RustCord is still running"), tr("Close it (also from the tray icon), then choose Retry.")) {
+        } else if !retry(tr("Discord+ is still running"), tr("Close it (also from the tray icon), then choose Retry.")) {
             break;
         }
     }
@@ -129,10 +129,10 @@ fn main() {
             let kept = if opts.delete_data { tr("Your settings, cache and saved login were deleted too.") } else { tr("Your settings and login are kept, in case you install it again.") };
             let path = dir.display().to_string();
             let folder = if dir.exists() { format!("\n\n{}", trf("The folder {path} holds other files and was left in place.", &[("path", &path)])) } else { String::new() };
-            info(tr("RustCord was removed"), &format!("{kept}{folder}"));
+            info(tr("Discord+ was removed"), &format!("{kept}{folder}"));
         }
     } else if !opts.silent {
-        error(tr("RustCord wasn't removed"), &trf("Files in {path} are still in use.", &[("path", &dir.display().to_string())]));
+        error(tr("Discord+ wasn't removed"), &trf("Files in {path} are still in use.", &[("path", &dir.display().to_string())]));
     }
     std::process::exit(if removed { 0 } else { 1 });
 }

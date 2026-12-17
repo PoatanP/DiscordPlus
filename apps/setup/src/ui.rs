@@ -1134,9 +1134,9 @@ impl Painter<'_> {
         };
         let mut cached = self.res.logo.borrow_mut();
         if cached.as_ref().is_none_or(|(size, _)| *size != r.w) {
-            // The file's own width and height would pin it at 1024 pixels:
+            // The file's own width and height would pin it at 264 pixels:
             // without them its viewBox scales to the size asked for.
-            let svg = LOGO_SVG.replacen(r#"width="1024""#, "", 1).replacen(r#"height="1024""#, "", 1);
+            let svg = LOGO_SVG.replacen(r#"width="264""#, "", 1).replacen(r#"height="264""#, "", 1);
             // SAFETY: plain Direct2D calls on a stream over a copy of the text.
             *cached = unsafe { SHCreateMemStream(Some(svg.as_bytes())).and_then(|stream| dc.CreateSvgDocument(&stream, D2D_SIZE_F { width: r.w, height: r.w }).ok()) }.map(|doc| (r.w, doc));
         }

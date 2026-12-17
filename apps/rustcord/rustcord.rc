@@ -23,8 +23,8 @@ BEGIN
         BEGIN
             VALUE "FileDescription", "Discord+"
             VALUE "ProductName", "Discord+"
-            VALUE "InternalName", "rustcord"
-            VALUE "OriginalFilename", "rustcord.exe"
+            VALUE "InternalName", "DiscordPlus"
+            VALUE "OriginalFilename", "DiscordPlus.exe"
             VALUE "FileVersion", "@VERSION@"
             VALUE "ProductVersion", "@VERSION@"
         END

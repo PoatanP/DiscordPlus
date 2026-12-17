@@ -1,8 +1,8 @@
 @echo off
-rem Builds dist\RustCordSetup-<version>.exe: RustCord's installer for Windows,
-rem and next to it RustCordSetup-<version>.exe.sha256, its checksum (for
+rem Builds dist\DiscordPlusSetup-<version>.exe: RustCord's installer for Windows,
+rem and next to it DiscordPlusSetup-<version>.exe.sha256, its checksum (for
 rem anyone downloading it to check they got exactly this file), and, on the
-rem PC that has RustCord's update key, RustCordSetup-<version>.exe.sig: the
+rem PC that has RustCord's update key, DiscordPlusSetup-<version>.exe.sig: the
 rem signature installed copies need before they update to it (see
 rem apps\setup\src\bin\sign.rs).
 rem It builds RustCord, the uninstaller and the setup program, then
@@ -52,18 +52,18 @@ for /f "tokens=2 delims== " %%v in ('findstr /b /c:"version = " Cargo.toml') do 
 if not defined VER (echo Couldn't read the version from Cargo.toml & exit /b 1)
 
 if not exist dist mkdir dist
-target\release\rustcord-pack.exe target\release\rustcord-setup.exe "dist\RustCordSetup-%VER%.exe" || exit /b 1
-powershell -NoProfile -Command "$h = (Get-FileHash -Algorithm SHA256 'dist\RustCordSetup-%VER%.exe').Hash.ToLower(); Set-Content -Encoding ascii 'dist\RustCordSetup-%VER%.exe.sha256' ($h + '  RustCordSetup-%VER%.exe')" || exit /b 1
+target\release\rustcord-pack.exe target\release\rustcord-setup.exe "dist\DiscordPlusSetup-%VER%.exe" || exit /b 1
+powershell -NoProfile -Command "$h = (Get-FileHash -Algorithm SHA256 'dist\DiscordPlusSetup-%VER%.exe').Hash.ToLower(); Set-Content -Encoding ascii 'dist\DiscordPlusSetup-%VER%.exe.sha256' ($h + '  DiscordPlusSetup-%VER%.exe')" || exit /b 1
 
 rem The update key's signature, made where the key is (only the maintainer's PC).
-if exist "dist\RustCordSetup-%VER%.exe.sig" del "dist\RustCordSetup-%VER%.exe.sig"
+if exist "dist\DiscordPlusSetup-%VER%.exe.sig" del "dist\DiscordPlusSetup-%VER%.exe.sig"
 set "KEY=%RUSTCORD_UPDATE_KEY%"
 if not defined KEY set "KEY=%USERPROFILE%\.rustcord-release\update-key"
 if exist "%KEY%" (
-    target\release\rustcord-sign.exe sign "dist\RustCordSetup-%VER%.exe" %VER% || exit /b 1
+    target\release\rustcord-sign.exe sign "dist\DiscordPlusSetup-%VER%.exe" %VER% || exit /b 1
 ) else (
     echo No update key on this PC: not signed. Installed copies only update to signed installers.
 )
 echo.
-echo Built dist\RustCordSetup-%VER%.exe
-type "dist\RustCordSetup-%VER%.exe.sha256"
+echo Built dist\DiscordPlusSetup-%VER%.exe
+type "dist\DiscordPlusSetup-%VER%.exe.sha256"

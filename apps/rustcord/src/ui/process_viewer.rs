@@ -156,7 +156,7 @@ fn describe(p: &ProcessInfo, main: bool, all: &[ProcessInfo], web: &WebPurposes)
         return format!("{}: {}", purpose(None), crate::i18n::tr(role));
     }
     match p.name.to_ascii_lowercase().as_str() {
-        "rustcord.exe" => crate::i18n::tr("Discord+ helper").into(),
+        "discordplus.exe" | "rustcord.exe" => crate::i18n::tr("Discord+ helper").into(),
         _ => p.name.clone(),
     }
 }

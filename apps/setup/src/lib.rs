@@ -1,7 +1,7 @@
 //! What RustCord's installer and uninstaller share: where things go, the
 //! shortcuts, the "Installed apps" entry, finding a running RustCord, and the
 //! windows they show. Everything is per user (no administrator rights): the
-//! program in `%LOCALAPPDATA%\Programs\RustCord`, shortcuts in the user's
+//! program in `%LOCALAPPDATA%\Programs\Discord+`, shortcuts in the user's
 //! Start menu and desktop, and the uninstall entry under HKEY_CURRENT_USER.
 #![cfg(windows)]
 
@@ -30,10 +30,13 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, FindWindowExW, GetWindowThreadProcessId, PostMessageW, RegisterWindowMessageW, SendMessageTimeoutW, SMTO_ABORTIFHUNG, WM_CLOSE};
 
-pub const APP: &str = "RustCord";
+pub const APP: &str = "Discord+";
+/// What the app's settings, cache and sign-in entry are still named, from before
+/// it was called Discord+: renaming them would sign everyone out.
+const DATA: &str = "RustCord";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-pub const EXE: &str = "rustcord.exe";
-pub const UNINSTALLER: &str = "rustcord-uninstall.exe";
+pub const EXE: &str = "DiscordPlus.exe";
+pub const UNINSTALLER: &str = "DiscordPlus-uninstall.exe";
 /// RustCord's home page (its repository), and what it is in one line (the
 /// repository's description): the website and comment that Installed apps
 /// and uninstaller tools show next to RustCord.
@@ -43,7 +46,7 @@ pub const DESCRIPTION: &str = "Lightweight native Discord client for Windows, Li
 /// builds in from apps/rustcord/fonts/rrsans), packed next to the programs
 /// when the building checkout has it: `fonts/<file>` in the archive.
 pub const FONT_FILES: [&str; 4] = ["rrsans.ttf", "rrsansmedium.ttf", "rrsanssemibold.ttf", "rrsansbold.ttf"];
-const UNINSTALL_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\RustCord";
+const UNINSTALL_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Discord+";
 /// What the installer and RustCord both read: `AutoUpdate` (a DWORD, 0 = off;
 /// missing = on).
 const SETTINGS_KEY: &str = "Software\\RustCord";
@@ -139,17 +142,17 @@ fn known_folder(id: &GUID) -> Option<PathBuf> {
     }
 }
 
-/// `%LOCALAPPDATA%\Programs\RustCord`.
+/// `%LOCALAPPDATA%\Programs\Discord+`.
 pub fn default_dir() -> Option<PathBuf> {
     known_folder(&FOLDERID_UserProgramFiles).map(|p| p.join(APP))
 }
 
 pub fn start_menu_link() -> Option<PathBuf> {
-    known_folder(&FOLDERID_Programs).map(|p| p.join("RustCord.lnk"))
+    known_folder(&FOLDERID_Programs).map(|p| p.join("Discord+.lnk"))
 }
 
 pub fn desktop_link() -> Option<PathBuf> {
-    known_folder(&FOLDERID_Desktop).map(|p| p.join("RustCord.lnk"))
+    known_folder(&FOLDERID_Desktop).map(|p| p.join("Discord+.lnk"))
 }
 
 /// A shortcut (.lnk) at `link` to `target`, starting in the target's folder.
@@ -162,7 +165,7 @@ pub fn create_shortcut(link: &Path, target: &Path) -> Result<(), String> {
         if let Some(dir) = target.parent() {
             sl.SetWorkingDirectory(&wide(dir)).map_err(|e| e.to_string())?;
         }
-        sl.SetDescription(&HSTRING::from("RustCord: a native Discord client")).map_err(|e| e.to_string())?;
+        sl.SetDescription(&HSTRING::from("Discord+: an unofficial Discord client")).map_err(|e| e.to_string())?;
         sl.SetIconLocation(&wide(target), 0).map_err(|e| e.to_string())?;
         let file: IPersistFile = sl.cast().map_err(|e| e.to_string())?;
         file.Save(&wide(link), true).map_err(|e| e.to_string())
@@ -194,7 +197,7 @@ pub fn register_uninstaller(dir: &Path, size_kb: u32) -> Result<(), String> {
     let strings = [
         ("DisplayName", APP.to_string()),
         ("DisplayVersion", VERSION.to_string()),
-        ("Publisher", "RustCord".to_string()),
+        ("Publisher", APP.to_string()),
         ("Comments", DESCRIPTION.to_string()),
         ("URLInfoAbout", WEBSITE.to_string()),
         ("HelpLink", format!("{WEBSITE}/issues")),
@@ -283,7 +286,7 @@ fn started_program(command: &str) -> Option<PathBuf> {
 /// Take RustCord out of what Windows starts when you sign in, when its
 /// entry starts the program in `dir` (another install's entry stays).
 pub fn remove_from_startup(dir: &Path) {
-    let Some(exe) = text_value(RUN_KEY, APP).and_then(|c| started_program(&c)) else {
+    let Some(exe) = text_value(RUN_KEY, DATA).and_then(|c| started_program(&c)) else {
         return;
     };
     if !same_path(&exe, &dir.join(EXE)) {
@@ -292,7 +295,7 @@ pub fn remove_from_startup(dir: &Path) {
     for key in [RUN_KEY, STARTUP_APPROVED_KEY] {
         // SAFETY: removes only RustCord's own value under the user's hive.
         unsafe {
-            let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(key), &HSTRING::from(APP));
+            let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(key), &HSTRING::from(DATA));
         }
     }
 }
@@ -487,7 +490,7 @@ pub fn delete_user_data() {
     // (Read before the folders that say which accounts there are go.)
     let accounts = saved_accounts(roaming.as_deref(), local.as_deref());
     for dir in [&roaming, &local].into_iter().flatten() {
-        let _ = std::fs::remove_dir_all(dir.join(APP));
+        let _ = std::fs::remove_dir_all(dir.join(DATA));
     }
     // The logins belong to the real Windows profile: when %APPDATA% points
     // somewhere else (a sandbox, a test), they aren't this run's to delete.
@@ -514,8 +517,8 @@ pub fn delete_user_data() {
 fn saved_accounts(roaming: Option<&Path>, local: Option<&Path>) -> Vec<u64> {
     // (Where RustCord keeps its config and cache: see `config_dir` in
     // apps/rustcord/src/accounts.rs and `cache_root` in cache.rs.)
-    let config = roaming.map(|r| r.join(APP).join(APP).join("config"));
-    let cache = local.map(|l| l.join(APP).join(APP).join("cache"));
+    let config = roaming.map(|r| r.join(DATA).join(DATA).join("config"));
+    let cache = local.map(|l| l.join(DATA).join(DATA).join("cache"));
     let mut ids = Vec::new();
     if let Some(list) = config.as_ref().and_then(|c| std::fs::read_to_string(c.join("accounts.json")).ok()) {
         ids.extend(account_ids(&list));
@@ -589,7 +592,7 @@ pub fn pick_folder(owner: HWND, start: &Path) -> Option<PathBuf> {
     unsafe {
         let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
         dialog.SetOptions(dialog.GetOptions().ok()? | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM).ok()?;
-        let _ = dialog.SetTitle(&HSTRING::from(tr("Where should RustCord be installed?")));
+        let _ = dialog.SetTitle(&HSTRING::from(tr("Where should Discord+ be installed?")));
         if let Some(existing) = start.ancestors().find(|p| p.is_dir()) {
             if let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(existing.as_os_str()), None) {
                 let _ = dialog.SetFolder(&item);
@@ -627,10 +630,10 @@ mod tests {
 
     #[test]
     fn the_sign_in_entry_is_matched_to_its_install() {
-        let dir = Path::new(r"C:\Users\A B\AppData\Local\Programs\RustCord");
-        let exe = started_program(r#""C:\Users\A B\AppData\Local\Programs\RustCord\rustcord.exe" --start-minimized"#).unwrap();
+        let dir = Path::new(r"C:\Users\A B\AppData\Local\Programs\Discord+");
+        let exe = started_program(r#""C:\Users\A B\AppData\Local\Programs\Discord+\DiscordPlus.exe" --start-minimized"#).unwrap();
         assert!(same_path(&exe, &dir.join(EXE)));
-        let other = started_program(r"D:\RustCord\rustcord.exe").unwrap();
+        let other = started_program(r"D:\Discord+\DiscordPlus.exe").unwrap();
         assert!(!same_path(&other, &dir.join(EXE)));
         assert_eq!(started_program(r#""C:\RustCord"#), None);
     }

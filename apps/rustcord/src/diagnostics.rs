@@ -208,10 +208,11 @@ pub fn close_other_instances() {
         }
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let me = std::process::id().to_string();
-        let run = |force: bool| {
+        let run = |image: &str, force: bool| {
             // Exactly this program: not its setup, uninstaller or anything
             // else whose name starts the same.
-            let mut args = vec!["/FI", "IMAGENAME eq rustcord.exe"];
+            let image_filter = format!("IMAGENAME eq {image}");
+            let mut args = vec!["/FI", image_filter.as_str()];
             let pid_filter = format!("PID ne {me}");
             args.push("/FI");
             args.push(&pid_filter);
@@ -233,10 +234,13 @@ pub fn close_other_instances() {
         };
         // Then taskkill for any left (versions before 0.4.41): a polite close
         // (WM_CLOSE) so settings get saved, then forced.
-        if run(false) {
-            log::info!("asked older RustCord windows to close");
-            std::thread::sleep(std::time::Duration::from_millis(1500));
-            run(true);
+        // (Installed, and as Cargo builds it.)
+        for image in ["DiscordPlus.exe", "rustcord.exe"] {
+            if run(image, false) {
+                log::info!("asked older RustCord windows to close");
+                std::thread::sleep(std::time::Duration::from_millis(1500));
+                run(image, true);
+            }
         }
     }
 }

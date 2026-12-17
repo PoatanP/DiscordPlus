@@ -1,7 +1,7 @@
-# Contributing to RustCord
+# Contributing to Discord+
 
 Thanks for wanting to help! Bug reports, ideas, fixes, Rencord plugins and pull requests are all
-welcome. This page explains what RustCord cares about and what a change needs before it's
+welcome. This page explains what Discord+ cares about and what a change needs before it's
 merged.
 
 Please follow the [code of conduct](CODE_OF_CONDUCT.md). Security problems go through the
@@ -9,15 +9,15 @@ private form in [SECURITY.md](SECURITY.md), never into a public issue.
 
 ## Ways to help
 
-- **Report a bug** with the [bug report form](https://github.com/VRonGitHub/RustCord/issues/new?template=bug_report.yml).
+- **Report a bug** with the [bug report form](https://github.com/PoatanP/Discord-/issues/new?template=bug_report.yml).
   The log file it asks for helps the most.
 - **Point out a difference from Discord.** Anything that looks or behaves differently from
   Discord's web client is a bug too. A screenshot of both side by side is the best report.
-- **Ask for a feature** with the [feature request form](https://github.com/VRonGitHub/RustCord/issues/new?template=feature_request.yml).
+- **Ask for a feature** with the [feature request form](https://github.com/PoatanP/Discord-/issues/new?template=feature_request.yml).
   Search the open issues first: a 👍 on an existing one helps more than a new one.
 - **Fix something.** Issues labelled
-  [good first issue](https://github.com/VRonGitHub/RustCord/labels/good%20first%20issue) and
-  [help wanted](https://github.com/VRonGitHub/RustCord/labels/help%20wanted) are a good start.
+  [good first issue](https://github.com/PoatanP/Discord-/labels/good%20first%20issue) and
+  [help wanted](https://github.com/PoatanP/Discord-/labels/help%20wanted) are a good start.
 - **Port a Vencord plugin** to [Rencord](#rencord-plugins).
 
 For anything big, such as a new feature, a new dependency or a change across many files, open an
@@ -44,7 +44,7 @@ Every pull request is built and tested on Windows, Linux and macOS by GitHub Act
 [macos.yml](.github/workflows/macos.yml)). A first pull request from a new contributor waits
 until the maintainer approves its run.
 
-## What RustCord cares about
+## What Discord+ cares about
 
 **1. Light and fast.** Using less RAM and CPU than the official app is the whole point. Avoid
 needless allocations, clones, polling and work done every frame that could be done once. If a
@@ -54,12 +54,12 @@ Viewer, or Task Manager) and put the numbers in the pull request.
 **2. Looks and works like Discord.** Sizes, colours, icons, strings and behaviour are taken from
 Discord's web client and rebuilt natively with egui. The interface is never a web page: the only
 embedded browser is Discord's own login page (and its captcha), and it closes as soon as you're
-in. For a UI change, attach screenshots of RustCord and of Discord's web client side by side.
+in. For a UI change, attach screenshots of Discord+ and of Discord's web client side by side.
 Don't copy Discord's code; reimplement what it does.
 
 **3. Private.** No telemetry, analytics or crash uploads. The token goes to discord.com only, and
 never into logs, the cache or error messages. If a change contacts a new host, say why in the pull
-request and add it to "Everything RustCord connects to" in the README.
+request and add it to "Your data" in the README.
 
 **4. Blends in with the web client.** Discord flags clients that stand out, so requests should
 match what the web client sends: the same endpoints, headers, payloads and pacing (see
@@ -76,11 +76,11 @@ code, commented-out blocks, debug output, experiments or personal paths behind. 
 
 ## Wording
 
-- RustCord's own text calls it "RustCord", never "we", "our" or "I". That covers the interface,
-  docs, comments and release notes: "RustCord couldn't load this channel", not "We couldn't…".
-- Text that exists in Discord uses Discord's exact wording. RustCord's own text is short and
+- Discord+'s own text calls it "Discord+", never "we", "our" or "I". That covers the interface,
+  docs, comments and release notes: "Discord+ couldn't load this channel", not "We couldn't…".
+- Text that exists in Discord uses Discord's exact wording. Discord+'s own text is short and
   plain.
-- British spelling, as in the rest of RustCord: colour, licence, favourite.
+- British spelling, as in the rest of Discord+: colour, licence, favourite.
 
 ## Rencord plugins
 
@@ -91,10 +91,9 @@ The README's [Writing a plugin](README.md#rencord) shows the plugin API. A plugi
   like AlwaysTrust, must stay off by default.
 - A port keeps the Vencord plugin's name and, where they make sense, its settings, and sets
   `vencord_equivalent`.
-- Credit yourself in `authors`, after "RustCord".
+- Credit yourself in `authors`, after "Discord+".
 - Plugins don't send requests the web client wouldn't send. Opening a page in the user's browser
   (like Translate does) is fine.
-- Add the plugin to the Rencord table in the README.
 
 ## Pull requests
 
@@ -105,11 +104,11 @@ The README's [Writing a plugin](README.md#rencord) shows the plugin API. A plugi
   plainly, for example "MemberCount and PlatformIndicators Rencord plugins".
 - Leave the version number and release notes alone; they change when a release is made.
 - A new dependency needs a reason: download size and build time matter. Its licence must allow
-  use in RustCord, and code adapted from other projects is credited in
+  use in Discord+, and code adapted from other projects is credited in
   [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Licence
 
-RustCord is released under the [PolyForm Noncommercial License 1.0.0](LICENSE) (the voice crate
+Discord+ is released under the [PolyForm Noncommercial License 1.0.0](LICENSE) (the voice crate
 under MIT OR Apache-2.0, see its [NOTICE](crates/voice/NOTICE.md)). By opening a pull request you
 agree that your contribution is released under the same licence as the code it changes.

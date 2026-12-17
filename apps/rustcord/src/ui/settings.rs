@@ -1649,13 +1649,13 @@ impl RustCord {
         self.proto_toggle(ui, t, &[19, 1], "Allow my voice to be recorded in Clips", "Allows your voice to be included when someone in the same voice channel uses Clips.", false, true, true);
         self.data_request(ui, t);
         // RustCord's own: the registry behind the RustCord badge.
-        subheading(ui, t, "RustCord");
+        subheading(ui, t, "Discord+");
         let desc = if crate::registry::url().is_some() {
-            "Shows other RustCord users a RustCord badge on your profile, with how long you've used RustCord and whether you're on it now (not while you're Invisible), and shows you theirs. While on, RustCord tells RustCord's registry server every few minutes that you're using it, and asks it about the profiles you open; the server sees your IP address and a hash of your user ID, which anyone who knows your ID can work out. While off, RustCord doesn't contact it at all."
+            "Shows other Discord+ users a Discord+ badge on your profile, with how long you've used Discord+ and whether you're on it now (not while you're Invisible), and shows you theirs. While on, Discord+ tells Discord+'s registry server every few minutes that you're using it, and asks it about the profiles you open; the server sees your IP address and a hash of your user ID, which anyone who knows your ID can work out. While off, Discord+ doesn't contact it at all."
         } else {
-            "Shows other RustCord users a RustCord badge on your profile, with how long you've used RustCord and whether you're on it now. Badges are off in this build."
+            "Shows other Discord+ users a Discord+ badge on your profile, with how long you've used Discord+ and whether you're on it now. Badges are off in this build."
         };
-        if let Some(v) = toggle_row(ui, t, "Show that I use RustCord", desc, self.prefs.share_rustcord) {
+        if let Some(v) = toggle_row(ui, t, "Show that I use Discord+", desc, self.prefs.share_rustcord) {
             self.prefs.share_rustcord = v;
             self.save_prefs();
             self.start_registry(true);
@@ -3716,10 +3716,6 @@ pub fn mic_meter(ui: &mut Ui, level_db: f32, threshold_db: f32, width: f32) {
     }
 }
 
-/// The invite code of RustCord's community server (About's "Join the
-/// RustCord community"; the button is hidden while this is empty).
-const COMMUNITY_INVITE: &str = "TgKP2PYwc8";
-
 impl RustCord {
     fn about_tab(&mut self, ui: &mut Ui, t: &Theme) {
         ui.horizontal(|ui| {
@@ -3734,12 +3730,9 @@ impl RustCord {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 // (Starring happens on GitHub: this opens RustCord's page there,
                 // with its Star button. It was the "GitHub" button.)
-                let star = secondary_button(ui, t, "Star on GitHub").on_hover_text(crate::i18n::tr("Opens RustCord's GitHub page, where you can star it."));
+                let star = secondary_button(ui, t, "Star on GitHub").on_hover_text(crate::i18n::tr("Opens Discord+'s GitHub page, where you can star it."));
                 if star.clicked() {
                     ui.ctx().open_url(egui::OpenUrl::new_tab(crate::updater::REPO_PAGE));
-                }
-                if !COMMUNITY_INVITE.is_empty() && primary_button(ui, t, "Join the RustCord community").clicked() {
-                    self.follow_invite(COMMUNITY_INVITE.to_string(), None);
                 }
             });
         });
@@ -3751,12 +3744,15 @@ impl RustCord {
         ui.label(
             RichText::new(crate::i18n::tr("Unofficial and not endorsed by Discord. Third-party clients are against Discord's Terms of Service; use at your own risk.")).color(t.text_muted),
         );
+        ui.add_space(8.0);
+        // (The notice RustCord's licence asks every copy to carry.)
+        ui.label(RichText::new("A fork of RustCord. Required Notice: Copyright (c) 2026 VRonGitHub (https://github.com/VRonGitHub/RustCord). PolyForm Noncommercial License 1.0.0: https://polyformproject.org/licenses/noncommercial/1.0.0").color(t.text_muted));
         divider(ui, t);
         subheading(ui, t, "Updates");
         let installed = self.updater.as_ref().is_some_and(|u| u.installs());
         if !installed {
             let why = if cfg!(windows) {
-                "This copy of Discord+ wasn't installed with RustCordSetup, so it doesn't update itself. New versions are on GitHub."
+                "This copy of Discord+ wasn't installed with DiscordPlusSetup, so it doesn't update itself. New versions are on GitHub."
             } else if cfg!(target_os = "macos") {
                 "This copy of Discord+ doesn't update itself: it runs from the disk image, or from a folder it can't write to. Drag it into Applications to get updates. New versions are on GitHub."
             } else {

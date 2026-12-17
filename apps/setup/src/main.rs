@@ -16,7 +16,7 @@
 
 #[cfg(not(windows))]
 fn main() {
-    eprintln!("RustCord's installer is for Windows.");
+    eprintln!("Discord+'s installer is for Windows.");
 }
 
 #[cfg(windows)]
@@ -43,7 +43,7 @@ mod setup {
             let entries = archive::entries(&file).map_err(|e| trf("This installer couldn't read itself ({e}). Download it again.", &[("e", &e.to_string())]))?;
             let find = |name: &str| entries.iter().find(|e| e.name == name).cloned();
             let (Some(rustcord), Some(uninstaller)) = (find(EXE), find(UNINSTALLER)) else {
-                return Err(tr("This installer has no RustCord inside it. Build it with build-installer.cmd, which packs RustCord and the uninstaller into it.").into());
+                return Err(tr("This installer has no Discord+ inside it. Build it with build-installer.cmd, which packs Discord+ and the uninstaller into it.").into());
             };
             let fonts = FONT_FILES.iter().filter_map(|f| find(&format!("fonts/{f}"))).collect();
             Ok(Self { file, rustcord, uninstaller, fonts })
@@ -181,7 +181,7 @@ mod setup {
                 }
             }
             let size_kb = (payload.size() / 1024) as u32;
-            register_uninstaller(dir, size_kb).map_err(|e| Failure::Error(trf("Couldn't add RustCord to Installed apps: {e}", &[("e", &e.to_string())])))?;
+            register_uninstaller(dir, size_kb).map_err(|e| Failure::Error(trf("Couldn't add Discord+ to Installed apps: {e}", &[("e", &e.to_string())])))?;
             refresh_icons();
             job.progress.store(1000, Ordering::Relaxed);
             Ok(())
@@ -238,20 +238,20 @@ mod setup {
                 // version again, or (worth a warning) a step back.
                 let (heading, about, go) = match installed_version(&self.dir) {
                     Some(old) if older(&old, VERSION) => {
-                        (trf("Update RustCord to {version}", &[version]), trf("Version {old} is installed. {kept}", &[("old", &old), ("kept", kept)]), tr("Update"))
+                        (trf("Update Discord+ to {version}", &[version]), trf("Version {old} is installed. {kept}", &[("old", &old), ("kept", kept)]), tr("Update"))
                     }
                     Some(old) if older(VERSION, &old) => (
-                        trf("Go back to RustCord {version}?", &[version]),
+                        trf("Go back to Discord+ {version}?", &[version]),
                         trf("A newer version, {old}, is installed. This replaces it with the older {version}. {kept}", &[("old", &old), version, ("kept", kept)]),
                         tr("Replace"),
                     ),
-                    Some(_) => (trf("Reinstall RustCord {version}", &[version]), trf("This version is already installed; its files are replaced. {kept}", &[("kept", kept)]), tr("Reinstall")),
-                    None => (trf("Update RustCord to {version}", &[version]), trf("RustCord is already installed here. {kept}", &[("kept", kept)]), tr("Update")),
+                    Some(_) => (trf("Reinstall Discord+ {version}", &[version]), trf("This version is already installed; its files are replaced. {kept}", &[("kept", kept)]), tr("Reinstall")),
+                    None => (trf("Update Discord+ to {version}", &[version]), trf("Discord+ is already installed here. {kept}", &[("kept", kept)]), tr("Update")),
                 };
-                let running = if running_from(&self.dir).is_empty() { String::new() } else { format!("\n\n{}", tr("RustCord is open and will be closed first.")) };
+                let running = if running_from(&self.dir).is_empty() { String::new() } else { format!("\n\n{}", tr("Discord+ is open and will be closed first.")) };
                 (heading, format!("{about}{running}"), go)
             } else {
-                (tr("Install RustCord").to_string(), tr("RustCord installs for your Windows account only, so it doesn't need administrator rights.").to_string(), tr("Install"))
+                (tr("Install Discord+").to_string(), tr("Discord+ installs for your Windows account only, so it doesn't need administrator rights.").to_string(), tr("Install"))
             };
             let size = self.payload.as_ref().map_or(0, Payload::size);
             let mut note = trf("Needs {size}", &[("size", &amount(size.max(1024 * 1024)))]);
@@ -262,18 +262,18 @@ mod setup {
             Page::new(Icon::App, heading, text)
                 .step(0)
                 .folder(self.dir.display().to_string(), note, BROWSE)
-                .toggle(DESKTOP, tr("Desktop shortcut"), tr("Put RustCord on your desktop"), self.desktop)
-                .toggle(AUTO_UPDATE, tr("Automatic updates"), tr("Get new versions of RustCord as they come out"), self.auto_update)
+                .toggle(DESKTOP, tr("Desktop shortcut"), tr("Put Discord+ on your desktop"), self.desktop)
+                .toggle(AUTO_UPDATE, tr("Automatic updates"), tr("Get new versions of Discord+ as they come out"), self.auto_update)
                 .button(INSTALL, go)
                 .button(CANCEL, tr("Cancel"))
         }
 
         fn finished(&self) -> Page {
-            let heading = if self.updating { tr("RustCord is up to date") } else { tr("RustCord is installed") };
+            let heading = if self.updating { tr("Discord+ is up to date") } else { tr("Discord+ is installed") };
             let text = if self.desktop { tr("You'll find it in the Start menu and on your desktop.") } else { tr("You'll find it in the Start menu.") };
             let page = Page::new(Icon::Done, heading, text).step(2);
             if self.offer_launch {
-                page.button(LAUNCH, tr("Start RustCord")).button(FINISH, tr("Close"))
+                page.button(LAUNCH, tr("Start Discord+")).button(FINISH, tr("Close"))
             } else {
                 page.button(FINISH, tr("Finish"))
             }
@@ -295,7 +295,7 @@ mod setup {
                         *worker.result.lock().unwrap() = Some(result);
                     });
                     self.stage = Stage::Installing(job);
-                    let heading = if self.updating { tr("Updating RustCord…") } else { tr("Installing RustCord…") };
+                    let heading = if self.updating { tr("Updating Discord+…") } else { tr("Installing Discord+…") };
                     let text = trf("Copying files to {path}", &[("path", &short_path(&self.dir))]);
                     ui.navigate(Page::new(Icon::App, heading, text).step(1).progress().button(CANCEL, tr("Cancel")));
                     false
@@ -340,7 +340,7 @@ mod setup {
             let Some(result) = job.result.lock().unwrap().take() else {
                 return;
             };
-            let not_done = if self.updating { tr("RustCord wasn't updated") } else { tr("RustCord wasn't installed") };
+            let not_done = if self.updating { tr("Discord+ wasn't updated") } else { tr("Discord+ wasn't installed") };
             match result {
                 Ok(()) => {
                     self.stage = Stage::Done;
@@ -431,7 +431,7 @@ mod setup {
             Err(_) if preview => None,
             Err(e) => {
                 if !opts.silent {
-                    error(tr("RustCord can't be installed"), &e);
+                    error(tr("Discord+ can't be installed"), &e);
                 }
                 std::process::exit(2);
             }
@@ -440,7 +440,7 @@ mod setup {
         let installed = registered_dir().filter(|d| d.join(EXE).exists());
         let Some(dir) = opts.dir.clone().or(installed).or_else(default_dir) else {
             if !opts.silent {
-                error(tr("RustCord can't be installed"), tr("Couldn't find your local Programs folder."));
+                error(tr("Discord+ can't be installed"), tr("Couldn't find your local Programs folder."));
             }
             std::process::exit(1);
         };

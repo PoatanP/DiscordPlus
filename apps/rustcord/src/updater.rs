@@ -56,8 +56,8 @@ pub const LATEST_PAGE: &str = "https://github.com/PoatanP/Discord-/releases/late
 /// Where downloads come from (nothing else is installed).
 const DOWNLOADS: &str = "https://github.com/PoatanP/Discord-/releases/download/";
 pub const RELEASES_PAGE: &str = "https://github.com/PoatanP/Discord-/releases";
-/// The original RustCord, which Discord+ is a fork of (Settings → About → GitHub).
-pub const REPO_PAGE: &str = "https://github.com/VRonGitHub/RustCord";
+/// Discord+'s GitHub page (Settings → About → GitHub).
+pub const REPO_PAGE: &str = "https://github.com/PoatanP/Discord-";
 /// The public half of RustCord's update key. A download is installed only
 /// with a `.sig` made with its secret half (`rustcord-sign` in apps/setup, run
 /// on the maintainer's PC by build-installer.cmd for the Windows installer and
@@ -71,9 +71,9 @@ const UPDATE_KEY: [u8; 32] = [
 const FIRST_CHECK: Duration = Duration::from_secs(60);
 const EVERY: Duration = Duration::from_secs(6 * 3600);
 #[cfg(windows)]
-const EXE: &str = "rustcord.exe";
+const EXE: &str = "DiscordPlus.exe";
 #[cfg(windows)]
-const UNINSTALLER: &str = "rustcord-uninstall.exe";
+const UNINSTALLER: &str = "DiscordPlus-uninstall.exe";
 
 #[derive(Clone, PartialEq)]
 pub enum Status {
@@ -248,7 +248,7 @@ impl Install {
     #[cfg(windows)]
     fn find(pretend: bool) -> Option<Self> {
         let dir = if pretend {
-            PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Programs").join("RustCord")
+            PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Programs").join("Discord+")
         } else {
             let exe = std::env::current_exe().ok()?;
             if !exe.file_name().is_some_and(|n| n.eq_ignore_ascii_case(EXE)) {
@@ -326,7 +326,7 @@ impl Install {
         match self {
             #[cfg(windows)]
             Self::Windows(dir) => {
-                for old in ["rustcord.old", "rustcord.old2"] {
+                for old in ["DiscordPlus.old", "DiscordPlus.old2"] {
                     let _ = std::fs::remove_file(dir.join(old));
                 }
             }
@@ -556,7 +556,7 @@ fn run(status: &Mutex<Status>, wake: &Receiver<()>, ctx: &eframe::egui::Context,
 /// The files a release updates each system from: the Windows installer,
 /// the Linux archive and the macOS disk image.
 fn release_files(version: &str) -> [String; 3] {
-    [format!("RustCordSetup-{version}.exe"), format!("RustCord-{version}-linux-x86_64.tar.gz"), format!("RustCord-{version}-macos-universal.dmg")]
+    [format!("DiscordPlusSetup-{version}.exe"), format!("RustCord-{version}-linux-x86_64.tar.gz"), format!("RustCord-{version}-macos-universal.dmg")]
 }
 
 /// The release a `/releases/tag/<tag>` page is for, with every system's
@@ -879,8 +879,8 @@ mod tests {
         let r = release_at("https://github.com/PoatanP/Discord-/releases/tag/v0.4.48").unwrap();
         assert_eq!(r["tag_name"], "v0.4.48");
         let urls: Vec<&str> = r["assets"].as_array().unwrap().iter().filter_map(|a| a["browser_download_url"].as_str()).collect();
-        assert!(urls.contains(&"https://github.com/PoatanP/Discord-/releases/download/v0.4.48/RustCordSetup-0.4.48.exe"));
-        assert!(urls.contains(&"https://github.com/PoatanP/Discord-/releases/download/v0.4.48/RustCordSetup-0.4.48.exe.sha256"));
+        assert!(urls.contains(&"https://github.com/PoatanP/Discord-/releases/download/v0.4.48/DiscordPlusSetup-0.4.48.exe"));
+        assert!(urls.contains(&"https://github.com/PoatanP/Discord-/releases/download/v0.4.48/DiscordPlusSetup-0.4.48.exe.sha256"));
         // Linux and macOS update from the same page.
         assert!(urls.contains(&"https://github.com/PoatanP/Discord-/releases/download/v0.4.48/RustCord-0.4.48-linux-x86_64.tar.gz.sig"));
         assert!(urls.contains(&"https://github.com/PoatanP/Discord-/releases/download/v0.4.48/RustCord-0.4.48-macos-universal.dmg"));

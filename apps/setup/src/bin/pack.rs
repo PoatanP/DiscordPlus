@@ -13,7 +13,7 @@
 
 #[cfg(not(windows))]
 fn main() {
-    eprintln!("RustCord's installer is for Windows.");
+    eprintln!("Discord+'s installer is for Windows.");
 }
 
 #[cfg(windows)]
@@ -42,8 +42,9 @@ fn main() {
         println!("No translations in {}: the installer's windows are in English.", words_dir.display());
     }
     let words_ref: Vec<(&str, &[u8])> = words.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice())).collect();
-    let programs = [EXE, UNINSTALLER].map(|name| {
-        let mut bytes = read(&dir.join(name));
+    // (Cargo's names for them, and the ones they are installed under.)
+    let programs = [("rustcord.exe", EXE), ("rustcord-uninstall.exe", UNINSTALLER)].map(|(built, name)| {
+        let mut bytes = read(&dir.join(built));
         if name == UNINSTALLER && !words_ref.is_empty() {
             archive::append(&mut bytes, &words_ref).expect("packing the uninstaller's words");
         }

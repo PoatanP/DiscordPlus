@@ -74,12 +74,10 @@ fn main() {
     translations();
 }
 
-/// This fork is called Discord+: the translations (one per line) are renamed as
-/// they're packed, so the files stay upstream's. Texts about RustCord itself keep its name.
+/// This fork is called Discord+: the translations are renamed as they're packed,
+/// so the files stay upstream's.
 fn renamed(json: &str) -> String {
-    const UPSTREAM: [&str; 5] = ["RustCord's GitHub", "RustCord badge", "I use RustCord", "RustCord community", "Using RustCord right now"];
-    let line = |l: &str| if UPSTREAM.iter().any(|u| l.contains(u)) { l.to_string() } else { l.replace("RustCord", "Discord+").replace("Discord+Setup", "RustCordSetup") };
-    json.lines().map(line).collect::<Vec<_>>().join("\n")
+    json.replace("RustCord", "Discord+").replace("Discord+Setup", "DiscordPlusSetup")
 }
 
 /// RustCord's translations, i18n/<locale>.json (English → text, or English →
