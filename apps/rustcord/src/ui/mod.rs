@@ -72,6 +72,7 @@ pub mod voice_warning;
 pub mod sensitive;
 pub mod standing;
 pub mod soundboard;
+pub mod media_editor;
 pub mod badges;
 pub mod invite;
 pub mod invite_card;
@@ -580,6 +581,7 @@ impl RustCord {
         self.poll_dialog_ui(ctx);
         self.schedule_dialog_ui(ctx);
         self.expression_picker_ui(ctx);
+        self.media_editor_ui(ctx);
         self.app_launcher_ui(ctx);
         self.mention_list_ui(ctx);
         self.emoji_picker_ui(ctx);

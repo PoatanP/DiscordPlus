@@ -12,12 +12,21 @@ pub enum Kind {
     Save,
     /// A voice message's recording (Discord's "Save File").
     SaveVoice,
+    /// Discord+'s "Edit Image": the file goes to the media editor.
+    Edit,
 }
 
 /// The picture being fetched for the clipboard / a file.
 static PENDING: Mutex<Option<(String, Kind)>> = Mutex::new(None);
 /// Finished jobs: (toast text, is an error).
 static DONE: Mutex<Vec<(String, bool)>> = Mutex::new(Vec::new());
+/// A picture fetched for "Edit Image": (its address, the file).
+static EDIT: Mutex<Option<(String, Vec<u8>)>> = Mutex::new(None);
+
+/// The picture "Edit Image" asked for, once it's here.
+pub fn take_edit() -> Option<(String, Vec<u8>)> {
+    EDIT.lock().ok()?.take()
+}
 
 pub fn request(uri: &str, kind: Kind) {
     if let Ok(mut p) = PENDING.lock() {
@@ -31,6 +40,13 @@ pub fn poll(ctx: &egui::Context) -> Vec<(String, bool)> {
     if let Ok(mut pending) = PENDING.lock() {
         if let Some((uri, kind)) = pending.clone() {
             match ctx.try_load_bytes(&uri) {
+                Ok(egui::load::BytesPoll::Ready { bytes, .. }) if kind == Kind::Edit => {
+                    *pending = None;
+                    if let Ok(mut edit) = EDIT.lock() {
+                        *edit = Some((uri, bytes.to_vec()));
+                    }
+                    ctx.request_repaint();
+                }
                 Ok(egui::load::BytesPoll::Ready { bytes, .. }) => {
                     *pending = None;
                     let (bytes, ctx) = (bytes.to_vec(), ctx.clone());
@@ -42,6 +58,7 @@ pub fn poll(ctx: &egui::Context) -> Vec<(String, bool)> {
                             }),
                             Kind::Save => save(&uri, &bytes),
                             Kind::SaveVoice => save_voice(&uri, &bytes),
+                            Kind::Edit => None,
                         };
                         if let (Some(d), Ok(mut list)) = (done, DONE.lock()) {
                             list.push(d);

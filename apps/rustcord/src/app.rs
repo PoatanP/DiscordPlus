@@ -594,6 +594,8 @@ pub struct RustCord {
     pub voice_ui: crate::voice_call::VoiceUi,
     /// The soundboard picker, the servers' sounds and sounds waiting to play.
     pub soundboard: crate::ui::soundboard::Soundboard,
+    /// Discord+'s media editor, while it's open.
+    pub media_editor: Option<crate::ui::media_editor::MediaEditor>,
     /// Games' Rich Presence by connection: (application ID, activity).
     pub rpc_activities: std::collections::BTreeMap<u64, (String, serde_json::Value)>,
     /// What RustCord last put in your presence, so it's only re-sent when it changes.
@@ -1053,6 +1055,7 @@ impl RustCord {
             dismissed_calls: Default::default(),
             voice_ui: crate::voice_call::VoiceUi::load(),
             soundboard: Default::default(),
+            media_editor: None,
             rpc_activities: Default::default(),
             rpc_sent: None,
             rpc_sends: Default::default(),
@@ -3117,6 +3120,10 @@ impl RustCord {
                     self.select_channel(Some(id));
                 }
             }
+            return;
+        }
+        if let Some(path) = dev.strip_prefix("media-editor:") {
+            self.dev_media_editor(path);
             return;
         }
         // `wave-big:<user>` / `wave-pill:<user>`: that DM with "Wave to …" forced.

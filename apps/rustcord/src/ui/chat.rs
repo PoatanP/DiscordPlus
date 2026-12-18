@@ -1165,6 +1165,8 @@ fn menu_separator(ui: &mut Ui, t: &crate::style::Theme) {
 
 enum UploadAction {
     Spoiler,
+    /// Discord+'s media editor (pictures only).
+    Edit,
     Modify,
     Remove,
 }
@@ -1206,15 +1208,22 @@ fn upload_tile(ui: &mut Ui, t: &crate::style::Theme, u: &crate::features::Pendin
         FontId::proportional(12.0),
         t.text_muted,
     );
-    let bar = Rect::from_min_size(pos2(rect.right() - 90.0, rect.top() - 10.0), vec2(96.0, 32.0));
-    ui.painter().rect(bar, 6.0, t.bg_primary, Stroke::new(1.0_f32, t.bg_tertiary));
-    let eye = if u.spoiler { icon::EYE_SLASH } else { "\u{E7B3}" };
-    let mut picked = None;
-    for (i, (action, glyph, label)) in [
-        (UploadAction::Spoiler, eye, "Spoiler Attachment"),
+    let editable = u.is_image && matches!(u.data, discord::model::UploadData::Memory(_));
+    let actions: Vec<(UploadAction, &str, &str)> = [
+        (UploadAction::Spoiler, if u.spoiler { icon::EYE_SLASH } else { "\u{E7B3}" }, "Spoiler Attachment"),
+        // (Segoe Fluent "Personalize": a brush.)
+        (UploadAction::Edit, "\u{E771}", "Edit Image"),
         (UploadAction::Modify, icon::EDIT, "Modify Attachment"),
         (UploadAction::Remove, icon::DELETE, "Remove Attachment"),
-    ].into_iter().enumerate() {
+    ]
+    .into_iter()
+    .filter(|(a, _, _)| editable || !matches!(a, UploadAction::Edit))
+    .collect();
+    let bar_w = actions.len() as f32 * 32.0;
+    let bar = Rect::from_min_size(pos2(rect.right() - bar_w + 6.0, rect.top() - 10.0), vec2(bar_w, 32.0));
+    ui.painter().rect(bar, 6.0, t.bg_primary, Stroke::new(1.0_f32, t.bg_tertiary));
+    let mut picked = None;
+    for (i, (action, glyph, label)) in actions.into_iter().enumerate() {
         let cell = Rect::from_min_size(bar.min + vec2(i as f32 * 32.0, 0.0), vec2(32.0, 32.0));
         let r = ui.interact(cell, egui::Id::new(("upload_action", &u.uri, i)), Sense::click());
         let danger = matches!(action, UploadAction::Remove);
@@ -6026,6 +6035,12 @@ impl RustCord {
                 match action {
                     UploadAction::Remove => self.remove_upload(ch, i),
                     UploadAction::Spoiler => u.spoiler = !u.spoiler,
+                    UploadAction::Edit => {
+                        if let discord::model::UploadData::Memory(bytes) = &u.data {
+                            let (name, bytes, uri) = (u.name.clone(), bytes.clone(), u.uri.clone());
+                            self.open_media_editor(ch, &name, bytes, Some(uri), "Edit Image");
+                        }
+                    }
                     UploadAction::Modify => {
                         ui.memory_mut(|m| m.request_focus(egui::Id::new(("upload_name", &u.uri))));
                         self.compose.upload_edit = Some(crate::features::UploadEdit {
@@ -6398,6 +6413,7 @@ impl RustCord {
             Plugin(usize, &'static str),
             CopyImage,
             SaveImage,
+            EditImage,
             SaveVoice,
             CopyMediaLink,
             OpenMediaLink,
@@ -6537,6 +6553,10 @@ impl RustCord {
                             if menu_row(ui, &t, icon::DOWNLOAD, "Save Image", false, false).clicked() {
                                 choice = Some(Choice::SaveImage);
                             }
+                            // Discord+'s media editor: caption it, draw on it, and send it back.
+                            if menu_row(ui, &t, icon::EDIT, "Edit Image", false, false).clicked() {
+                                choice = Some(Choice::EditImage);
+                            }
                             menu_separator(ui, &t);
                             if menu_row(ui, &t, icon::LINK, "Copy Link", false, false).clicked() {
                                 choice = Some(Choice::CopyMediaLink);
@@ -6670,6 +6690,11 @@ impl RustCord {
                 Choice::SaveImage => {
                     if let Some((image, _)) = &media {
                         crate::media_copy::request(image, crate::media_copy::Kind::Save);
+                    }
+                }
+                Choice::EditImage => {
+                    if let Some((image, _)) = &media {
+                        crate::media_copy::request(image, crate::media_copy::Kind::Edit);
                     }
                 }
                 Choice::SaveVoice => {

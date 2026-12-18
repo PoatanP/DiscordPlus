@@ -49,6 +49,7 @@ mod hotkey;
 mod linux;
 mod markdown;
 mod media_copy;
+mod media_edit;
 mod store;
 mod style;
 mod svg;

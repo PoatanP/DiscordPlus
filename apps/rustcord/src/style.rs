@@ -884,7 +884,7 @@ pub fn theme_font_status() -> Option<String> {
 }
 
 /// Windows' font folder, `%SystemRoot%\Fonts` (Windows needn't be on C:).
-fn windows_fonts() -> std::path::PathBuf {
+pub(crate) fn windows_fonts() -> std::path::PathBuf {
     std::env::var_os("SystemRoot").map_or_else(|| "C:\\Windows".into(), std::path::PathBuf::from).join("Fonts")
 }
 
@@ -1728,7 +1728,7 @@ pub const STRONG_ITALIC: &str = "strong-italic";
 pub const GINTO_BOLD: &str = "ginto-700";
 pub const GINTO_BOLD_ITALIC: &str = "ginto-700i";
 pub const GINTO_BLACK_ITALIC: &str = "ginto-900i";
-const GINTO_NORD_700: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/fonts/ginto/ginto-nord-700.ttf"));
+pub(crate) const GINTO_NORD_700: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/fonts/ginto/ginto-nord-700.ttf"));
 const GINTO_NORD_700I: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/fonts/ginto/ginto-nord-700-italic.ttf"));
 const GINTO_NORD_900I: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/fonts/ginto/ginto-nord-900-italic.ttf"));
 

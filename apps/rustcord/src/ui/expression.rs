@@ -829,6 +829,8 @@ impl Tile {
 
 enum GifAction {
     Back,
+    /// Discord+'s "Make a GIF" (the media editor, from a file).
+    Make,
     Send(String),
     Page(GifPage),
     Category(String),
@@ -1297,6 +1299,18 @@ impl RustCord {
                     row.min.x = tr.right() + 12.0;
                 }
             }
+            if page == GifPage::Home && !searching {
+                let label = crate::i18n::tr("Make a GIF");
+                let w = ui.fonts(|f| f.layout_no_wrap(label.to_string(), bold_font(13.0), Color32::WHITE).size().x) + 24.0;
+                let br = Rect::from_min_max(pos2(row.right() - w, row.top()), row.max);
+                let b = ui.interact(br, egui::Id::new("gif_make"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+                ui.painter().rect_filled(br.shrink2(vec2(0.0, 2.0)), 6.0, if b.hovered() { t.accent_hover() } else { t.accent });
+                ui.painter().text(br.center(), Align2::CENTER_CENTER, label, bold_font(13.0), Color32::WHITE);
+                if b.on_hover_text(crate::i18n::tr("Turn a video, GIF or picture into a GIF, with captions")).clicked() {
+                    action = Some(GifAction::Make);
+                }
+                row.max.x = br.left() - 8.0;
+            }
             let mut sui = ui.new_child(UiBuilder::new().max_rect(row));
             if page == GifPage::Favourites {
                 search_field(&mut sui, t, &mut p.favourites_search, "Search Favourites", "gif_favourites", focus);
@@ -1353,6 +1367,10 @@ impl RustCord {
         }
         let frame = self.ctx.cumulative_pass_nr();
         match action {
+            Some(GifAction::Make) => {
+                self.compose.expression = None;
+                self.make_gif(channel);
+            }
             Some(GifAction::Send(url)) => self.send_gif(url),
             Some(GifAction::Favourite(gif)) => self.toggle_favorite_gif(gif),
             Some(GifAction::Page(next)) => {
