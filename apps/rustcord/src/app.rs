@@ -5646,14 +5646,15 @@ impl eframe::App for RustCord {
             }
         }
         self.tray_actions(ctx);
-        // Toggle Mute / Toggle Deafen keybinds pressed (in any app).
-        let (mute, deafen) = crate::hotkey::take_toggles();
-        if (mute || deafen) && self.screen == Screen::Main && !self.recording_toggle_key() {
-            if mute {
-                self.toggle_self_mute();
-            }
-            if deafen {
-                self.toggle_self_deaf();
+        // Toggle Mute / Toggle Deafen and your sounds' keybinds pressed (in any app).
+        let pressed = crate::hotkey::take_toggles();
+        if !pressed.is_empty() && self.screen == Screen::Main && !self.recording_toggle_key() {
+            for which in pressed {
+                match which {
+                    crate::hotkey::Toggle::Mute => self.toggle_self_mute(),
+                    crate::hotkey::Toggle::Deafen => self.toggle_self_deaf(),
+                    crate::hotkey::Toggle::Sound(i) => self.send_my_sound(usize::from(i)),
+                }
             }
         }
         self.close_to_tray(ctx);

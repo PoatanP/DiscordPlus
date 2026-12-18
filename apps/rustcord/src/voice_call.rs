@@ -217,6 +217,26 @@ pub enum OverlayNames {
     Never,
 }
 
+/// One of your own sounds ("My Sounds").
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct MySound {
+    pub name: String,
+    /// Its copy's file name in the config folder's `sounds` folder.
+    pub file: String,
+    /// How loud it goes out (0–200 %).
+    pub volume: f32,
+    /// A keybind that plays it from any app (Windows), as Toggle Mute's: key 0: none.
+    pub key: u32,
+    pub mods: u32,
+}
+
+impl Default for MySound {
+    fn default() -> Self {
+        Self { name: String::new(), file: String::new(), volume: 100.0, key: 0, mods: 0 }
+    }
+}
+
 /// Voice & Video choices, saved in `<config>/voice.json` (per device, like Discord's).
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -285,6 +305,9 @@ pub struct VoicePrefs {
     pub soundboard_volume: f32,
     /// How often you played each sound (the picker's "Frequently Used").
     pub sound_uses: std::collections::HashMap<u64, u32>,
+    /// Your own soundboard ("My Sounds"): sounds you added, played to the call
+    /// through your microphone.
+    pub my_sounds: Vec<MySound>,
     /// Input mode: Push to Talk (send only while `ptt_key` is held) instead of
     /// voice activity. The key is a Windows virtual-key code (0: not set yet).
     pub push_to_talk: bool,
@@ -365,6 +388,7 @@ impl Default for VoicePrefs {
             hide_stream_info: false,
             soundboard_volume: 100.0,
             sound_uses: Default::default(),
+            my_sounds: Vec::new(),
             push_to_talk: false,
             ptt_key: 0,
             toggle_mute_key: 0,
@@ -407,6 +431,7 @@ impl VoicePrefs {
         self.local_soundboard_mutes = old.local_soundboard_mutes;
         self.disabled_videos = old.disabled_videos;
         self.sound_uses = old.sound_uses;
+        self.my_sounds = old.my_sounds;
         // (Keybinds, chat previews and the hide-camera question aren't voice settings.)
         self.message_previews_off = old.message_previews_off;
         self.skip_hide_own_video_alert = old.skip_hide_own_video_alert;
@@ -421,6 +446,7 @@ impl VoicePrefs {
         let (key, mods) = match which {
             crate::hotkey::Toggle::Mute => (self.toggle_mute_key, self.toggle_mute_mods),
             crate::hotkey::Toggle::Deafen => (self.toggle_deafen_key, self.toggle_deafen_mods),
+            crate::hotkey::Toggle::Sound(i) => self.my_sounds.get(usize::from(i)).map_or((0, 0), |s| (s.key, s.mods)),
         };
         (key != 0).then_some((key, mods))
     }
@@ -431,6 +457,11 @@ impl VoicePrefs {
         match which {
             crate::hotkey::Toggle::Mute => (self.toggle_mute_key, self.toggle_mute_mods) = (key, mods),
             crate::hotkey::Toggle::Deafen => (self.toggle_deafen_key, self.toggle_deafen_mods) = (key, mods),
+            crate::hotkey::Toggle::Sound(i) => {
+                if let Some(s) = self.my_sounds.get_mut(usize::from(i)) {
+                    (s.key, s.mods) = (key, mods);
+                }
+            }
         }
     }
 
@@ -550,6 +581,7 @@ impl VoiceUi {
         use crate::hotkey::Toggle;
         let toggle = |which| self.prefs.toggle_key(which).filter(|_| !self.prefs.toggle_is_push_to_talk(which));
         crate::hotkey::set_toggle_keys(toggle(Toggle::Mute), toggle(Toggle::Deafen));
+        crate::hotkey::set_sound_keys((0..self.prefs.my_sounds.len().min(crate::hotkey::SOUND_KEYS)).map(|i| toggle(Toggle::Sound(i as u8))).collect());
     }
 
     /// Whether the mic test is running. One that stopped by itself (its idle

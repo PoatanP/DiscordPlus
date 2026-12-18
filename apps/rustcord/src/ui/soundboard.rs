@@ -3,6 +3,9 @@
 //! (VOICE_CHANNEL_EFFECT_SEND). Sounds aren't part of the voice stream: every
 //! client downloads and plays them itself, so without this RustCord users heard
 //! nothing when someone used the soundboard.
+//!
+//! "My Sounds" are Discord+'s own: files you add, played to the call through
+//! your microphone (everyone hears them, whatever client they use).
 
 use super::SizedOffScreen;
 use crate::app::RustCord;
@@ -11,6 +14,7 @@ use discord::model::Id;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, FontId, Frame, Margin, Order, Rect, ScrollArea, Sense, Stroke, TextEdit, Ui};
 use serde_json::Value;
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Segoe Fluent "Audio" (a speaker with waves): the soundboard button.
@@ -75,6 +79,24 @@ pub struct Soundboard {
     /// The picker is choosing an entrance sound for this server (0: All
     /// Servers) instead of playing one.
     choose_for: Option<Id>,
+    /// Your sounds as the microphone takes them, by file, once played or added.
+    decoded: HashMap<String, Arc<[f32]>>,
+}
+
+/// The files "Add Sound" takes.
+const MY_SOUND_EXTS: [&str; 6] = ["mp3", "wav", "ogg", "flac", "m4a", "aac"];
+/// Bigger files are refused (30 seconds of WAV is about 10 MB).
+const MY_SOUND_MAX_BYTES: u64 = 25 << 20;
+
+/// Where your sounds' copies are kept: the config folder's `sounds`.
+fn my_sounds_dir() -> Option<std::path::PathBuf> {
+    crate::paths::config_dir().map(|d| d.join("sounds"))
+}
+
+/// A sound's copy, by its file name only (a path saved in voice.json never
+/// reaches outside the folder: Remove deletes the file).
+fn my_sound_path(file: &str) -> Option<std::path::PathBuf> {
+    Some(my_sounds_dir()?.join(std::path::Path::new(file).file_name()?))
 }
 
 /// Look up a sound among Discord's (`from` 0) or a server's.
@@ -401,6 +423,83 @@ impl RustCord {
         true
     }
 
+    /// Play one of your own sounds to the call through your microphone, and
+    /// for you as the soundboard plays sounds.
+    pub fn send_my_sound(&mut self, index: usize) {
+        let Some(sound) = self.voice_ui.prefs.my_sounds.get(index).cloned() else { return };
+        if !self.voice.as_ref().is_some_and(|v| v.connected) {
+            self.toast(crate::i18n::tr("Join a voice channel to use the soundboard."), true);
+            return;
+        }
+        if self.self_mute || self.self_deaf {
+            self.toast(crate::i18n::tr("Unmute to play your sounds: they go out through your microphone."), true);
+            return;
+        }
+        let Some(bytes) = my_sound_path(&sound.file).and_then(|p| std::fs::read(p).ok()) else {
+            self.toast(crate::i18n::trf("Couldn't find the file of {name}. Remove it and add it again.", &[("name", &sound.name)]), true);
+            return;
+        };
+        let bytes: Arc<[u8]> = bytes.into();
+        let samples = match self.soundboard.decoded.get(&sound.file) {
+            Some(samples) => samples.clone(),
+            None => match crate::audio::mic_samples(bytes.clone()) {
+                Ok(samples) => self.soundboard.decoded.entry(sound.file.clone()).or_insert(samples).clone(),
+                Err(e) => {
+                    self.toast(crate::i18n::trf("Couldn't play the sound: {e}", &[("e", &e)]), true);
+                    return;
+                }
+            },
+        };
+        let volume = sound.volume / 100.0;
+        voice::play_through_mic(samples, volume);
+        let prefs = &self.voice_ui.prefs;
+        let gain = volume * prefs.soundboard_volume / 100.0 * prefs.output_volume / 100.0;
+        self.audio.play_effect(bytes, gain);
+    }
+
+    /// "Add Sound": copy a sound file you pick into the sounds folder and add
+    /// it to My Sounds.
+    pub fn add_my_sound(&mut self) {
+        let dialog = rfd::FileDialog::new().set_title(crate::i18n::tr("Add a Sound")).add_filter(crate::i18n::tr("Sounds"), &MY_SOUND_EXTS);
+        let Some(path) = dialog.pick_file() else { return };
+        if let Err(e) = self.import_my_sound(&path) {
+            self.toast(crate::i18n::trf("Couldn't add the sound: {e}", &[("e", &e)]), true);
+        }
+    }
+
+    fn import_my_sound(&mut self, path: &std::path::Path) -> Result<(), String> {
+        let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
+        if size > MY_SOUND_MAX_BYTES {
+            return Err(crate::i18n::trf("it's over {mb} MB", &[("mb", &(MY_SOUND_MAX_BYTES >> 20))]));
+        }
+        let bytes: Arc<[u8]> = std::fs::read(path).map_err(|e| e.to_string())?.into();
+        let samples = crate::audio::mic_samples(bytes.clone())?;
+        let dir = my_sounds_dir().ok_or("there's no settings folder")?;
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("sound").to_ascii_lowercase();
+        let file = format!("{}.{ext}", crate::app::now_ms());
+        std::fs::write(dir.join(&file), &bytes).map_err(|e| e.to_string())?;
+        let name = path.file_stem().map_or_else(|| file.clone(), |n| n.to_string_lossy().into_owned());
+        self.soundboard.decoded.insert(file.clone(), samples);
+        self.voice_ui.prefs.my_sounds.push(crate::voice_call::MySound { name, file, ..Default::default() });
+        self.voice_ui.changed();
+        Ok(())
+    }
+
+    /// Take a sound off My Sounds, and its copy with it (the file you added it
+    /// from stays where it was).
+    pub fn remove_my_sound(&mut self, index: usize) {
+        if index >= self.voice_ui.prefs.my_sounds.len() {
+            return;
+        }
+        let sound = self.voice_ui.prefs.my_sounds.remove(index);
+        if let Some(path) = my_sound_path(&sound.file) {
+            let _ = std::fs::remove_file(path);
+        }
+        self.soundboard.decoded.remove(&sound.file);
+        self.voice_ui.changed();
+    }
+
     /// Play `sound` for everyone in the call.
     fn send_sound(&mut self, sound: &Sound) {
         let Some(v) = self.voice.as_ref().filter(|v| v.connected) else {
@@ -490,6 +589,14 @@ impl RustCord {
 
         let mut send: Option<Sound> = None;
         let mut preview: Option<Sound> = None;
+        // My Sounds (not for an entrance sound: Discord plays those).
+        let mine: Vec<(usize, String)> = if choosing.is_some() {
+            Vec::new()
+        } else {
+            self.voice_ui.prefs.my_sounds.iter().enumerate().filter(|(_, s)| query.is_empty() || s.name.to_lowercase().contains(&query)).map(|(i, s)| (i, s.name.clone())).collect()
+        };
+        let mut play_mine: Option<usize> = None;
+        let mut add_mine = false;
         let mut search = std::mem::take(&mut self.soundboard.search);
         let mut volume = self.voice_ui.prefs.soundboard_volume;
         let mut volume_open = self.soundboard.volume_open;
@@ -631,6 +738,38 @@ impl RustCord {
                             }
                             ui.add_space(6.0);
                         };
+                        if choosing.is_none() && (!mine.is_empty() || query.is_empty()) {
+                            // Your own sounds, then the tile that adds one.
+                            let (h, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
+                            ui.painter().text(pos2(h.left() + 12.0, h.center().y), Align2::CENTER_CENTER, icon::MIC, icon_font(14.0), t.text_muted);
+                            ui.painter().text(pos2(h.left() + 26.0, h.center().y), Align2::LEFT_CENTER, crate::i18n::tr("My Sounds"), bold_font(13.0), t.text_muted);
+                            let tiles: Vec<Option<&(usize, String)>> = mine.iter().map(Some).chain(query.is_empty().then_some(None)).collect();
+                            let gap = 8.0;
+                            let w = (ui.available_width() - gap * 2.0) / 3.0;
+                            for chunk in tiles.chunks(3) {
+                                let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::hover());
+                                for (i, tile) in chunk.iter().enumerate() {
+                                    let r = Rect::from_min_size(pos2(row.left() + i as f32 * (w + gap), row.top()), vec2(w, 32.0));
+                                    let resp = ui.interact(r, egui::Id::new(("my_sound", tile.map(|(n, _)| *n))), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+                                    ui.painter().rect_filled(r, 8.0, if resp.hovered() { overlay(0.24) } else { overlay(0.12) });
+                                    let (glyph, name) = match tile {
+                                        Some((_, name)) => (icon::MIC, name.as_str()),
+                                        None => (icon::ADD, crate::i18n::tr("Add Sound")),
+                                    };
+                                    ui.painter().text(pos2(r.left() + 18.0, r.center().y), Align2::CENTER_CENTER, glyph, icon_font(13.0), t.interactive_normal);
+                                    let clip = ui.painter_at(r.shrink2(vec2(6.0, 0.0)));
+                                    super::paint_text_emoji(ui, &clip, pos2(r.left() + 32.0, r.center().y), name, bold_font(13.5), t.header_primary);
+                                    let tip = if tile.is_some() { crate::i18n::tr("Plays through your microphone") } else { crate::i18n::tr("MP3, WAV, OGG or FLAC, up to 30 seconds") };
+                                    if resp.on_hover_text(tip).clicked() {
+                                        match tile {
+                                            Some((n, _)) => play_mine = Some(*n),
+                                            None => add_mine = true,
+                                        }
+                                    }
+                                }
+                            }
+                            ui.add_space(6.0);
+                        }
                         if !favourites.is_empty() {
                             section(ui, "Favourites", None, Some(icon::STAR), favourites.iter().collect());
                         }
@@ -668,6 +807,12 @@ impl RustCord {
         }
         if let Some(s) = preview {
             self.play_sound(s.id, s.volume);
+        }
+        if add_mine {
+            self.add_my_sound();
+        }
+        if let Some(i) = play_mine {
+            self.send_my_sound(i);
         }
         if let (Some(guild), Some(s)) = (choosing, &send) {
             self.set_entrance_sound(guild, Some((s.id, s.guild.unwrap_or(Id(0)))));

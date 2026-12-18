@@ -64,6 +64,22 @@ fn open(bytes: Arc<[u8]>) -> Result<Box<dyn Source + Send>, String> {
     }
 }
 
+/// How much of one of your own sounds goes out through the microphone.
+pub const MY_SOUND_MAX_SECS: usize = 30;
+
+/// A sound as the call's microphone frames take it: 48 kHz mono (its channels
+/// averaged), at most [`MY_SOUND_MAX_SECS`] of it.
+pub fn mic_samples(bytes: Arc<[u8]>) -> Result<Arc<[f32]>, String> {
+    const RATE: u32 = voice::OPUS_RATE;
+    let two = ChannelCount::new(2).expect("2 channels");
+    let stereo = rodio::source::UniformSourceIterator::new(open(bytes)?, two, SampleRate::new(RATE).expect("48 kHz"));
+    let pairs: Vec<f32> = stereo.take(2 * RATE as usize * MY_SOUND_MAX_SECS).collect();
+    if pairs.is_empty() {
+        return Err("no sound in the file".into());
+    }
+    Ok(pairs.chunks(2).map(|p| p.iter().sum::<f32>() / 2.0).collect())
+}
+
 /// An Ogg Opus file, decoded a packet at a time as it plays.
 struct OpusSource {
     stream: voice::OggOpus,
@@ -730,6 +746,25 @@ mod tests {
         assert_eq!(waveform_bars("AP8zZg==", 6), [0.0, 1.0, 0.2, 0.4, 0.0, 0.0], "a short waveform ends early");
         assert_eq!(waveform_bars("not base64!", 3), [0.0; 3]);
         assert_eq!(waveform_bars("", 3), [0.0; 3]);
+    }
+
+    #[test]
+    fn my_sounds_become_48_khz_mono_for_the_microphone() {
+        // A second of a 22.05 kHz stereo WAV: left 0.5, right -0.25.
+        let rate = 22_050u32;
+        let mut wav = Vec::new();
+        let data = rate * 4;
+        for part in [&b"RIFF"[..], &(36 + data).to_le_bytes(), b"WAVEfmt ", &16u32.to_le_bytes(), &1u16.to_le_bytes(), &2u16.to_le_bytes(), &rate.to_le_bytes(), &(rate * 4).to_le_bytes(), &4u16.to_le_bytes(), &16u16.to_le_bytes(), b"data", &data.to_le_bytes()] {
+            wav.extend_from_slice(part);
+        }
+        for _ in 0..rate {
+            wav.extend_from_slice(&16384i16.to_le_bytes());
+            wav.extend_from_slice(&(-8192i16).to_le_bytes());
+        }
+        let samples = mic_samples(wav.into()).unwrap();
+        assert!((samples.len() as i64 - 48_000).abs() < 100, "{}", samples.len());
+        assert!(samples[100..47_000].iter().all(|s| (s - 0.125).abs() < 0.01));
+        assert!(mic_samples(b"not a sound".to_vec().into()).is_err());
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! Keys read system-wide (also while RustCord isn't the focused window):
-//! Push-to-Talk's shortcut, and the Toggle Mute / Toggle Deafen keybinds.
+//! Push-to-Talk's shortcut, the Toggle Mute / Toggle Deafen keybinds, and
+//! your own soundboard sounds' keybinds.
 //! Windows only; elsewhere nothing is ever pressed.
 //!
 //! One small thread looks at the keys (GetAsyncKeyState, which only reads
@@ -8,8 +9,8 @@
 //! send; with only a toggle keybind set, every 20 ms. With neither, it is
 //! parked until one is set.
 
-use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 /// The Push-to-Talk key (a Windows virtual-key code); 0 = voice activity.
@@ -17,18 +18,24 @@ static PTT_KEY: AtomicU32 = AtomicU32::new(0);
 /// The key thread, once started (`None` if it couldn't start).
 static WATCHER: OnceLock<Option<std::thread::Thread>> = OnceLock::new();
 
-/// Custom Keybinds' toggles.
+/// Custom Keybinds' toggles, and the keybinds that play your own sounds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Toggle {
     Mute,
     Deafen,
+    /// "My Sounds": the sound at this place in the list.
+    Sound(u8),
 }
 
+/// How many of your sounds can have a keybind (the rest of [`PRESSED`]'s bits).
+pub const SOUND_KEYS: usize = 62;
+
 impl Toggle {
-    fn bit(self) -> u8 {
+    fn bit(self) -> u64 {
         match self {
             Toggle::Mute => 1,
             Toggle::Deafen => 2,
+            Toggle::Sound(i) => 4u64.checked_shl(u32::from(i)).unwrap_or(0),
         }
     }
 }
@@ -36,8 +43,10 @@ impl Toggle {
 /// The toggle keybinds, Mute then Deafen: the virtual key with the modifier
 /// bits (`overlay::MOD_*`) shifted above it; 0 = not set.
 static TOGGLE_KEYS: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];
+/// Your sounds' keybinds, packed like [`TOGGLE_KEYS`]'.
+static SOUND_COMBOS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 /// Toggle keybinds pressed since RustCord's frame last looked ([`Toggle::bit`]s).
-static PRESSED: AtomicU8 = AtomicU8::new(0);
+static PRESSED: AtomicU64 = AtomicU64::new(0);
 /// RustCord's window, woken when a toggle keybind is pressed.
 static CTX: OnceLock<eframe::egui::Context> = OnceLock::new();
 
@@ -46,10 +55,10 @@ pub fn install(ctx: &eframe::egui::Context) {
     let _ = CTX.set(ctx.clone());
 }
 
-/// The toggle keybinds pressed since the last call: (mute, deafen).
-pub fn take_toggles() -> (bool, bool) {
+/// The keybinds pressed since the last call.
+pub fn take_toggles() -> Vec<Toggle> {
     let bits = PRESSED.swap(0, Ordering::AcqRel);
-    (bits & Toggle::Mute.bit() != 0, bits & Toggle::Deafen.bit() != 0)
+    [Toggle::Mute, Toggle::Deafen].into_iter().chain((0..SOUND_KEYS as u8).map(Toggle::Sound)).filter(|t| bits & t.bit() != 0).collect()
 }
 
 /// System → Custom Keybinds: the Toggle Mute and Toggle Deafen shortcuts, as
@@ -57,7 +66,6 @@ pub fn take_toggles() -> (bool, bool) {
 /// Cheap when nothing changed (it's called with every settings change).
 #[cfg(windows)]
 pub fn set_toggle_keys(mute: Option<(u32, u32)>, deafen: Option<(u32, u32)>) {
-    let pack = |combo: Option<(u32, u32)>| combo.map_or(0, |(key, mods)| (key & 0xffff) | mods << 16);
     let mut changed = false;
     for (slot, combo) in TOGGLE_KEYS.iter().zip([mute, deafen]) {
         changed |= slot.swap(pack(combo), Ordering::AcqRel) != pack(combo);
@@ -70,13 +78,40 @@ pub fn set_toggle_keys(mute: Option<(u32, u32)>, deafen: Option<(u32, u32)>) {
 #[cfg(not(windows))]
 pub fn set_toggle_keys(_: Option<(u32, u32)>, _: Option<(u32, u32)>) {}
 
-/// The toggle keybinds as (which, (key, modifiers)) while set.
-fn toggle_keys() -> [(Toggle, Option<(u32, u32)>); 2] {
-    let unpack = |slot: &AtomicU32| {
-        let v = slot.load(Ordering::Acquire);
-        (v != 0).then_some((v & 0xffff, v >> 16))
-    };
-    [(Toggle::Mute, unpack(&TOGGLE_KEYS[0])), (Toggle::Deafen, unpack(&TOGGLE_KEYS[1]))]
+#[cfg(windows)]
+fn pack(combo: Option<(u32, u32)>) -> u32 {
+    combo.map_or(0, |(key, mods)| (key & 0xffff) | mods << 16)
+}
+
+fn unpack(v: u32) -> Option<(u32, u32)> {
+    (v != 0).then_some((v & 0xffff, v >> 16))
+}
+
+/// Your sounds' keybinds, in the list's order (at most [`SOUND_KEYS`]).
+#[cfg(windows)]
+pub fn set_sound_keys(keys: Vec<Option<(u32, u32)>>) {
+    let packed: Vec<u32> = keys.into_iter().take(SOUND_KEYS).map(pack).collect();
+    let set = packed.iter().any(|v| *v != 0);
+    let mut combos = SOUND_COMBOS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if *combos != packed {
+        *combos = packed;
+        drop(combos);
+        if set {
+            wake_watcher();
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn set_sound_keys(_: Vec<Option<(u32, u32)>>) {}
+
+/// The keybinds as (which, (key, modifiers)) while set.
+fn toggle_keys() -> Vec<(Toggle, Option<(u32, u32)>)> {
+    let sounds = SOUND_COMBOS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    [(Toggle::Mute, unpack(TOGGLE_KEYS[0].load(Ordering::Acquire))), (Toggle::Deafen, unpack(TOGGLE_KEYS[1].load(Ordering::Acquire)))]
+        .into_iter()
+        .chain(sounds.iter().enumerate().map(|(i, v)| (Toggle::Sound(i as u8), unpack(*v))))
+        .collect()
 }
 
 /// The modifiers held right now, as `overlay::MOD_*` bits (Alt, Ctrl, Shift).
@@ -240,7 +275,7 @@ fn watch() {
     let mut released_at: Option<Instant> = None;
     let mut sending = false;
     // Toggle keys that were down at the last look ([`Toggle::bit`]s).
-    let mut down = 0u8;
+    let mut down = 0u64;
     loop {
         let ptt = PTT_KEY.load(Ordering::Acquire);
         let toggles = toggle_keys();
@@ -269,7 +304,7 @@ fn watch() {
                 }
             }
         }
-        let hit = toggle_hits(toggles, &mut down, pressed, held_modifiers);
+        let hit = toggle_hits(&toggles, &mut down, pressed, held_modifiers);
         if hit != 0 {
             PRESSED.fetch_or(hit, Ordering::AcqRel);
             if let Some(ctx) = CTX.get() {
@@ -285,9 +320,9 @@ fn watch() {
 /// mouse button set on its own counts with any: Shift held to run in a
 /// game mustn't stop it). `down` keeps which of their keys are down between
 /// looks.
-fn toggle_hits(toggles: [(Toggle, Option<(u32, u32)>); 2], down: &mut u8, key_down: impl Fn(u32) -> bool, modifiers: impl Fn() -> u32) -> u8 {
+fn toggle_hits(toggles: &[(Toggle, Option<(u32, u32)>)], down: &mut u64, key_down: impl Fn(u32) -> bool, modifiers: impl Fn() -> u32) -> u64 {
     let mut hit = 0;
-    for (which, combo) in toggles {
+    for &(which, combo) in toggles {
         match combo {
             Some((key, mods)) if key_down(key) => {
                 let held = |m: u32| m == mods || (mods == 0 && is_mouse_button(key));
@@ -311,7 +346,7 @@ mod tests {
         // Toggle Mute on Shift+M (0x4d), Toggle Deafen not set.
         let keys = [(Toggle::Mute, Some((0x4d, 4))), (Toggle::Deafen, None)];
         let mut down = 0;
-        let look = |down: &mut u8, m: bool, mods: u32| toggle_hits(keys, down, |vk| m && vk == 0x4d, || mods);
+        let look = |down: &mut u64, m: bool, mods: u32| toggle_hits(&keys, down, |vk| m && vk == 0x4d, || mods);
         assert_eq!(look(&mut down, true, 4), Toggle::Mute.bit());
         // Held down: no repeat.
         assert_eq!(look(&mut down, true, 4), 0);
@@ -331,7 +366,7 @@ mod tests {
         // Toggle Mute on Mouse 4, Toggle Deafen on Ctrl + Mouse 5.
         let keys = [(Toggle::Mute, Some((5, 0))), (Toggle::Deafen, Some((6, 2)))];
         let mut down = 0;
-        let look = |down: &mut u8, button: u32, mods: u32| toggle_hits(keys, down, |vk| vk == button, || mods);
+        let look = |down: &mut u64, button: u32, mods: u32| toggle_hits(&keys, down, |vk| vk == button, || mods);
         assert_eq!(look(&mut down, 5, 0), Toggle::Mute.bit());
         assert_eq!(look(&mut down, 0, 0), 0);
         // Shift held (running in a game): still toggles.
@@ -342,5 +377,17 @@ mod tests {
         assert_eq!(look(&mut down, 0, 0), 0);
         assert_eq!(look(&mut down, 6, 2), Toggle::Deafen.bit());
         assert!(is_mouse_button(5) && is_mouse_button(MIDDLE_BUTTON) && !is_mouse_button(0x4d));
+    }
+
+    #[test]
+    fn a_sound_keybind_plays_its_own_sound() {
+        // F1 on the first sound, F2 on the last that can have one.
+        let keys = [(Toggle::Mute, None), (Toggle::Deafen, None), (Toggle::Sound(0), Some((0x70, 0))), (Toggle::Sound(SOUND_KEYS as u8 - 1), Some((0x71, 0)))];
+        let mut down = 0;
+        let hit = toggle_hits(&keys, &mut down, |vk| vk == 0x71, || 0);
+        assert_eq!(hit, 1 << 63);
+        PRESSED.store(hit, Ordering::Release);
+        assert_eq!(take_toggles(), vec![Toggle::Sound(SOUND_KEYS as u8 - 1)]);
+        assert_eq!(Toggle::Sound(SOUND_KEYS as u8).bit(), 0);
     }
 }

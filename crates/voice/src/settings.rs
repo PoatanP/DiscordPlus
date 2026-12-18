@@ -244,6 +244,40 @@ pub(crate) fn wanted_devices() -> (Option<String>, Option<String>) {
     devices().clone()
 }
 
+/// Your own soundboard ("My Sounds"): the sound going out through your microphone
+/// (48 kHz mono), its gain, and the next sample to send.
+static MIC_SOUND: Mutex<Option<(std::sync::Arc<[f32]>, f32, usize)>> = Mutex::new(None);
+
+fn mic_sound() -> std::sync::MutexGuard<'static, Option<(std::sync::Arc<[f32]>, f32, usize)>> {
+    MIC_SOUND.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Send `samples` (48 kHz mono) to the call on top of your microphone, after noise
+/// suppression (which would take it for noise), replacing a sound still going out.
+/// Nothing goes out while you're muted.
+pub fn play_through_mic(samples: std::sync::Arc<[f32]>, gain: f32) {
+    *mic_sound() = Some((samples, if gain.is_finite() { gain.clamp(0.0, 2.0) } else { 1.0 }, 0));
+}
+
+/// Stop the sound going out through your microphone.
+pub fn stop_mic_sound() {
+    *mic_sound() = None;
+}
+
+/// Mix the sound's next 20 ms into `frame`; false while none is going out.
+pub(crate) fn mix_mic_sound(frame: &mut Frame) -> bool {
+    let mut slot = mic_sound();
+    let Some((samples, gain, at)) = slot.as_mut() else { return false };
+    for (out, sample) in frame.iter_mut().zip(samples.get(*at..).unwrap_or_default()) {
+        *out += sample * *gain;
+    }
+    *at += frame.len();
+    if *at >= samples.len() {
+        *slot = None;
+    }
+    true
+}
+
 /// Scale a frame in place (skipped at unity gain).
 pub(crate) fn scale(frame: &mut Frame, gain: f32) {
     if gain != 1.0 {
@@ -488,6 +522,23 @@ pub(crate) fn test_serial() -> std::sync::MutexGuard<'static, ()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn my_sounds_go_out_frame_by_frame_on_top_of_the_microphone() {
+        let _serial = test_serial();
+        play_through_mic(vec![0.5; 1000].into(), 0.5);
+        let mut frame = [0.1; 960];
+        assert!(mix_mic_sound(&mut frame));
+        assert!(frame.iter().all(|s| (s - 0.35).abs() < 1e-6));
+        // The last 40 samples, then silence, then done.
+        let mut frame = [0.0; 960];
+        assert!(mix_mic_sound(&mut frame));
+        assert!(frame[..40].iter().all(|s| (s - 0.25).abs() < 1e-6) && frame[40..].iter().all(|s| *s == 0.0));
+        assert!(!mix_mic_sound(&mut frame));
+        play_through_mic(vec![1.0; 960].into(), f32::NAN);
+        stop_mic_sound();
+        assert!(!mix_mic_sound(&mut frame));
+    }
 
     #[test]
     fn preferences_round_trip_and_clamp() {

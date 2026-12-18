@@ -3223,13 +3223,14 @@ impl RustCord {
         let recording = ui.data(|d| d.get_temp::<Toggle>(rec_id)) == Some(which);
         let combo = self.voice_ui.prefs.toggle_key(which);
         let title = match which {
-            Toggle::Mute => "Toggle Mute",
-            Toggle::Deafen => "Toggle Deafen",
+            Toggle::Mute => crate::i18n::tr("Toggle Mute").to_string(),
+            Toggle::Deafen => crate::i18n::tr("Toggle Deafen").to_string(),
+            Toggle::Sound(i) => self.voice_ui.prefs.my_sounds.get(usize::from(i)).map(|s| s.name.clone()).unwrap_or_default(),
         };
         let mut set: Option<Option<(u32, u32)>> = None;
         ui.horizontal(|ui| {
             ui.set_height(40.0);
-            ui.label(RichText::new(crate::i18n::tr(title)).font(crate::style::medium(16.0)).color(t.header_primary));
+            ui.label(RichText::new(title).font(crate::style::medium(16.0)).color(t.header_primary));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let b = if recording { primary_button(ui, t, "Press a key…") } else { secondary_button(ui, t, if combo.is_none() { "Record Keybind" } else { "Edit Keybind" }) };
                 if b.clicked() {
@@ -3258,15 +3259,13 @@ impl RustCord {
         if recording {
             note(ui, t, "Hold Shift, Ctrl or Alt and press a key, or press an F key or a side mouse button.");
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(30));
-            let other = match which {
-                Toggle::Mute => Toggle::Deafen,
-                Toggle::Deafen => Toggle::Mute,
-            };
+            let sounds = self.voice_ui.prefs.my_sounds.len().min(crate::hotkey::SOUND_KEYS) as u8;
+            let mut others = [Toggle::Mute, Toggle::Deafen].into_iter().chain((0..sounds).map(Toggle::Sound)).filter(|o| *o != which);
             if ui.input(|i| i.key_pressed(Key::Escape)) {
                 ui.data_mut(|d| d.remove::<Toggle>(rec_id));
             } else if let Some(c) = crate::hotkey::toggle_combo_pressed().filter(|(key, _)| *key != 0x1b) {
-                // (The other toggle's shortcut can't be both.)
-                if self.voice_ui.prefs.toggle_key(other) != Some(c) {
+                // (Another keybind's shortcut can't be both.)
+                if !others.any(|o| self.voice_ui.prefs.toggle_key(o) == Some(c)) {
                     set = Some(Some(c));
                     ui.data_mut(|d| d.remove::<Toggle>(rec_id));
                 }
@@ -3626,6 +3625,8 @@ impl RustCord {
         note(ui, t, "Control how loud sounds are for you personally.");
         ui.add_space(16.0);
         self.entrance_sounds_setting(ui, t);
+        ui.add_space(16.0);
+        self.my_sounds_setting(ui, t);
 
         #[cfg(windows)]
         {
@@ -3665,6 +3666,46 @@ impl RustCord {
                 self.toast(crate::i18n::tr("Voice & Video settings were reset."), false);
             }
             ui.data_mut(|d| d.insert_temp(confirm_id, !sure));
+        }
+    }
+}
+
+impl RustCord {
+    /// Voice & Video → Soundboard → My Sounds: your own sounds, each with its
+    /// volume and (Windows) a keybind, and Add Sound.
+    fn my_sounds_setting(&mut self, ui: &mut Ui, t: &Theme) {
+        field_label(ui, t, "My Sounds");
+        note(ui, t, "Your own sounds, up to 30 seconds each. They play through your microphone, so everyone in the call hears them, whatever app they use. Play one from the soundboard, or with its keybind from any app.");
+        ui.add_space(8.0);
+        let mut remove = None;
+        for i in 0..self.voice_ui.prefs.my_sounds.len() {
+            let name = RichText::new(self.voice_ui.prefs.my_sounds[i].name.clone()).font(crate::style::medium(16.0)).color(t.header_primary);
+            #[cfg(windows)]
+            if i < crate::hotkey::SOUND_KEYS {
+                self.toggle_keybind_row(ui, t, crate::hotkey::Toggle::Sound(i as u8));
+            } else {
+                ui.label(name);
+            }
+            #[cfg(not(windows))]
+            ui.label(name);
+            ui.horizontal(|ui| {
+                let w = (ui.available_width() - 160.0).clamp(100.0, 420.0);
+                let r = volume_slider(ui, t, &mut self.voice_ui.prefs.my_sounds[i].volume, 200.0, w);
+                if r.drag_stopped() || (r.changed() && !r.dragged()) {
+                    self.voice_ui.changed();
+                }
+                ui.add_space(12.0);
+                if secondary_button(ui, t, "Remove Sound").clicked() {
+                    remove = Some(i);
+                }
+            });
+            ui.add_space(12.0);
+        }
+        if let Some(i) = remove {
+            self.remove_my_sound(i);
+        }
+        if primary_button(ui, t, "Add Sound").clicked() {
+            self.add_my_sound();
         }
     }
 }

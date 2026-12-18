@@ -439,6 +439,10 @@ fn worker(
             };
             if !gate.capture() {
                 active.send_gate.forget();
+                // (Muted: your soundboard sound stops rather than going on once you unmute.)
+                if !loopback {
+                    crate::settings::stop_mic_sound();
+                }
                 continue;
             }
             // The sensitivity and meters judge the microphone's own level, not the gain
@@ -466,7 +470,14 @@ fn worker(
             } else {
                 threshold.saturating_add(raised.round() as i16)
             };
-            if active.send_gate.apply(&mut frame, Some(threshold)) {
+            let open = active.send_gate.apply(&mut frame, Some(threshold));
+            // Your own soundboard goes out on top of what the gate let through of your voice
+            // (the mic test leaves it out). A frame sent for it isn't sent again as a lead-in.
+            let sound = !loopback && crate::settings::mix_mic_sound(&mut frame);
+            if sound && !open {
+                active.send_gate.forget();
+            }
+            if open || sound {
                 let lead = active.send_gate.take_lead();
                 for mut frame in lead.into_iter().chain([frame]) {
                     if loopback {
@@ -493,6 +504,9 @@ fn worker(
         std::thread::park_timeout(Duration::from_millis(5));
     }
     gate.stopped.store(true, Ordering::Release);
+    if !loopback {
+        crate::settings::stop_mic_sound();
+    }
     drop(streams);
 }
 
