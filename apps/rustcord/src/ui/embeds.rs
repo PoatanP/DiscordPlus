@@ -381,6 +381,10 @@ impl RustCord {
             };
             let r = ui.add(egui::Image::new(url).fit_to_exact_size(vec2(w, h)).rounding(8.0).sense(Sense::click()));
             super::note_media(ui, &r, &e.gif_url().unwrap_or_else(|| still.clone()), e.url.as_deref().unwrap_or(&media.url));
+            // Discord's favourite star: the clip (or the GIF) plays, the link is sent.
+            if let Some(src) = video.clone().or_else(|| e.gif_url()) {
+                self.gif_star(ui, &r, super::expression::gif_favorite(e.url.as_deref().unwrap_or(&media.url), &src, dw, dh), actions);
+            }
             if r.on_hover_cursor(CursorIcon::PointingHand).clicked() {
                 let image = e.gif_url().unwrap_or_else(|| still.clone());
                 let link = e.url.clone().unwrap_or_else(|| media.url.clone());
@@ -403,6 +407,9 @@ impl RustCord {
         let shown = media_sized(ui, img, w, h);
         let r = super::media_image(ui, super::anim(&shown), vec2(w, h), rounding, img.placeholder.as_deref());
         super::note_media(ui, &r, &url, &img.url);
+        if super::expression::is_gif(&img.url) {
+            self.gif_star(ui, &r, super::expression::gif_favorite(&img.url, &url, dw, dh), actions);
+        }
         if r.on_hover_cursor(CursorIcon::PointingHand).clicked() {
             actions.push(UiAction::View(crate::features::MediaView { image: url, video: None, link: img.url.clone(), size: Some((dw, dh)), file: None }));
         }

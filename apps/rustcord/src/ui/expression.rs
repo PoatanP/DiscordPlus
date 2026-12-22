@@ -805,7 +805,6 @@ struct Tile {
 impl Tile {
     fn from_gif(g: &Gif) -> Self {
         let src = g.animated().to_string();
-        let video = src.split(['?', '#']).next().is_some_and(|p| p.ends_with(".mp4"));
         // Without a still from Discord, the tile shows the clip's first frame
         // (decoded small, off the UI thread), never the whole animation.
         let still = match g.preview.as_deref().filter(|s| !s.is_empty()) {
@@ -818,7 +817,7 @@ impl Tile {
             moving: format!("{src}#anim"),
             w: g.width,
             h: g.height,
-            fav: FavoriteGif { url: g.url.clone(), format: if video { 2 } else { 1 }, src, width: g.width as u32, height: g.height as u32, order: 0 },
+            fav: gif_favorite(&g.url, &src, g.width, g.height),
         }
     }
 
@@ -826,6 +825,21 @@ impl Tile {
         Self { send: f.url.clone(), still: poster(&f.src), moving: format!("{}#anim", f.src), w: f.width as f32, h: f.height as f32, fav: f.clone() }
     }
 }
+
+/// A GIF's entry in your favourites: `url` is what gets sent (the Tenor page
+/// or the file's link), `src` what plays (an MP4 clip or the GIF itself).
+pub(crate) fn gif_favorite(url: &str, src: &str, w: f32, h: f32) -> FavoriteGif {
+    let video = src.split(['?', '#']).next().is_some_and(|p| p.ends_with(".mp4"));
+    FavoriteGif { url: url.into(), src: src.into(), format: if video { 2 } else { 1 }, width: w as u32, height: h as u32, order: 0 }
+}
+
+/// A file name or link that's a GIF.
+pub(crate) fn is_gif(name: &str) -> bool {
+    name.split(['?', '#']).next().is_some_and(|p| p.to_ascii_lowercase().ends_with(".gif"))
+}
+
+/// The GIF last right-clicked in chat, for the message menu's favourite row.
+pub(crate) const MENU_GIF: &str = "menu_gif";
 
 enum GifAction {
     Back,
@@ -1110,6 +1124,10 @@ impl RustCord {
     /// Fetch settings-proto 2 unless it's fresh or on its way.
     pub fn want_frecency(&mut self) {
         let fresh = self.compose.frecency_at.is_some_and(|t| t.elapsed() < Duration::from_secs(120));
+        // (The demo has no account: an empty list, so stars work there.)
+        if self.demo && self.compose.frecency.is_none() {
+            self.compose.frecency = Some(Default::default());
+        }
         if self.demo || fresh || self.api_busy("expr:frecency") || self.api_busy("expr:fav") {
             return;
         }
@@ -1162,6 +1180,40 @@ impl RustCord {
                 self.want_frecency();
             }
         }
+    }
+
+    /// Discord's star at a GIF's top right in chat, while it's hovered:
+    /// favourite or unfavourite it (your synced favourites, as the picker's
+    /// star). A right-click on the GIF keeps it for the message menu.
+    pub(super) fn gif_star(&self, ui: &Ui, gif: &egui::Response, fav: FavoriteGif, actions: &mut Vec<super::chat::UiAction>) {
+        let (rect, hovered) = (gif.rect, gif.hovered());
+        if ui.input(|i| i.pointer.secondary_clicked()) && ui.rect_contains_pointer(rect) {
+            ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new(MENU_GIF), fav.clone()));
+        }
+        let Some(f) = self.compose.frecency.as_ref() else { return };
+        let sr = Rect::from_min_size(pos2(rect.right() - 34.0, rect.top() + 6.0), vec2(28.0, 28.0));
+        let resp = ui.interact(sr, gif.id.with("gif_star"), Sense::click());
+        if !hovered && !resp.hovered() {
+            return;
+        }
+        let (faved, on) = (f.is_favorite_gif(&fav.url), resp.hovered());
+        ui.painter().rect_filled(sr, 6.0, Color32::from_black_alpha(if on { 210 } else { 150 }));
+        let (glyph, c) = if faved { (GLYPH_STAR_FILLED, GOLD) } else { (GLYPH_STAR, if on { GOLD } else { Color32::WHITE }) };
+        ui.painter().text(sr.center(), Align2::CENTER_CENTER, glyph, icon_font(15.0), c);
+        let tip = crate::i18n::tr(if faved { "Remove from Favourites" } else { "Add to Favourites" });
+        if resp.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(tip).clicked() {
+            actions.push(super::chat::UiAction::FavoriteGif(fav));
+        }
+    }
+
+    /// The star (or the menu row) on a GIF in chat, with a toast.
+    pub(super) fn star_gif(&mut self, gif: FavoriteGif) {
+        let Some(add) = self.compose.frecency.as_ref().map(|f| !f.is_favorite_gif(&gif.url)) else { return };
+        if self.api_busy("expr:fav") {
+            return;
+        }
+        self.toggle_favorite_gif(gif);
+        self.toast(crate::i18n::tr(if add { "Added to Favourites" } else { "Removed from Favourites" }), false);
     }
 
     /// The star on a GIF: favourite it, or unfavourite it.
@@ -2037,5 +2089,21 @@ impl RustCord {
                 self.compose.focus_composer = true;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod gif_star_tests {
+    use super::{gif_favorite, is_gif};
+
+    #[test]
+    fn a_gif_in_chat_becomes_the_favourite_discord_keeps() {
+        // A Tenor embed: the page is sent, its MP4 clip plays.
+        let tenor = gif_favorite("https://tenor.com/view/cat-123", "https://media.tenor.com/a/cat.mp4", 498.0, 280.0);
+        assert_eq!((tenor.url.as_str(), tenor.src.as_str(), tenor.format, tenor.width, tenor.height), ("https://tenor.com/view/cat-123", "https://media.tenor.com/a/cat.mp4", 2, 498, 280));
+        // A .gif file (an attachment, or the media editor's): itself, as an image.
+        let file = gif_favorite("https://cdn.discordapp.com/attachments/1/2/meme.gif", "https://cdn.discordapp.com/attachments/1/2/meme.gif?ex=1", 480.0, 300.0);
+        assert_eq!(file.format, 1);
+        assert!(is_gif("meme.GIF") && is_gif("https://x.com/a.gif?width=200") && !is_gif("clip.mp4") && !is_gif("gif.png"));
     }
 }

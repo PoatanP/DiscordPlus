@@ -82,6 +82,8 @@ pub enum UiAction {
     MemberMenu { guild: Id, user: Box<User>, pos: Pos2 },
     /// Open an image / GIF in the in-app viewer.
     View(crate::features::MediaView),
+    /// A GIF's star in chat: favourite or unfavourite it.
+    FavoriteGif(discord::settings_proto::FavoriteGif),
     /// A message's pictures in the viewer, open on the one clicked.
     ViewMany(crate::features::Viewer),
     /// A server tag was clicked: show that server's card.
@@ -2160,6 +2162,7 @@ impl RustCord {
                 }
             }
             UiAction::View(v) => self.viewer = Some(v.into()),
+            UiAction::FavoriteGif(gif) => self.star_gif(gif),
             UiAction::ViewMany(v) => self.viewer = Some(v),
             UiAction::OpenTag { guild, pos } => self.open_tag_popout(guild, pos),
             UiAction::OpenSticker { sticker, channel, message, anchor, fake } => self.open_sticker_popout(sticker, channel, message, anchor, fake),
@@ -3707,6 +3710,9 @@ impl RustCord {
             let (url, size) = attachment_picture(a, max_w);
             let r = super::media_image(ui, url, size, 8.0, a.placeholder.as_deref());
             super::note_media(ui, &r, if base.starts_with("bytes://") { base } else { &a.url }, &a.url);
+            if super::expression::is_gif(&a.filename) || a.content_type.as_deref() == Some("image/gif") {
+                self.gif_star(ui, &r, super::expression::gif_favorite(&a.url, &a.url, a.width.unwrap_or(0) as f32, a.height.unwrap_or(0) as f32), actions);
+            }
             // Discord's "ALT" tag: the picture's description on hover.
             if let Some(alt) = a.description.as_deref().filter(|d| !d.is_empty() && super::IMAGE_ALT.load(std::sync::atomic::Ordering::Relaxed)) {
                 let chip = Rect::from_min_size(pos2(r.rect.left() + 6.0, r.rect.bottom() - 26.0), vec2(34.0, 20.0));
@@ -3785,6 +3791,9 @@ impl RustCord {
                 ui.painter().rect_filled(rect, rounding, crate::style::overlay(0.06));
                 super::paint_cover(ui, rect, &picture_url(a, cw, ch), rounding);
                 super::note_media(ui, &resp, if proxy.starts_with("bytes://") { proxy } else { &a.url }, &a.url);
+                if super::expression::is_gif(&a.filename) || a.content_type.as_deref() == Some("image/gif") {
+                    self.gif_star(ui, &resp, super::expression::gif_favorite(&a.url, &a.url, iw, ih), actions);
+                }
                 if resp.clicked() {
                     actions.push(open(a));
                 }
@@ -6358,6 +6367,10 @@ impl RustCord {
         }
         let Some(cm) = self.context_menu else { return };
         let media = super::menu_media(ctx);
+        // A GIF right-clicked: its favourite row (Discord's).
+        let gif = media.as_ref().and_then(|(_, link)| ctx.data(|d| d.get_temp::<discord::settings_proto::FavoriteGif>(egui::Id::new(super::expression::MENU_GIF))).filter(|g| &g.url == link));
+        let gif = gif.filter(|_| self.compose.frecency.is_some());
+        let gif_faved = gif.as_ref().is_some_and(|g| self.compose.frecency.as_ref().is_some_and(|f| f.is_favorite_gif(&g.url)));
         // Opened on a link in the text: its Copy Link / Open Link (the browser).
         let text_link = super::menu_link(ctx).filter(|_| media.is_none());
         let Some(m) = self.store.message(cm.channel, cm.msg).cloned() else {
@@ -6414,6 +6427,7 @@ impl RustCord {
             CopyImage,
             SaveImage,
             EditImage,
+            FavoriteGif,
             SaveVoice,
             CopyMediaLink,
             OpenMediaLink,
@@ -6553,6 +6567,9 @@ impl RustCord {
                             if menu_row(ui, &t, icon::DOWNLOAD, "Save Image", false, false).clicked() {
                                 choice = Some(Choice::SaveImage);
                             }
+                            if gif.is_some() && menu_row(ui, &t, icon::STAR, if gif_faved { "Remove from Favourites" } else { "Add to Favourites" }, false, false).clicked() {
+                                choice = Some(Choice::FavoriteGif);
+                            }
                             // Discord+'s media editor: caption it, draw on it, and send it back.
                             if menu_row(ui, &t, icon::EDIT, "Edit Image", false, false).clicked() {
                                 choice = Some(Choice::EditImage);
@@ -6690,6 +6707,11 @@ impl RustCord {
                 Choice::SaveImage => {
                     if let Some((image, _)) = &media {
                         crate::media_copy::request(image, crate::media_copy::Kind::Save);
+                    }
+                }
+                Choice::FavoriteGif => {
+                    if let Some(g) = gif.clone() {
+                        self.star_gif(g);
                     }
                 }
                 Choice::EditImage => {
