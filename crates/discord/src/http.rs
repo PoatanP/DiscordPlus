@@ -49,7 +49,7 @@ impl ApiError {
 #[derive(Clone)]
 pub struct Http {
     /// Talks to discord.com with the web client's headers, over the
-    /// browser's TLS handshake and HTTP/2 settings.
+    /// browser's TLS handshake (see [`discord_client`]).
     client: wreq::Client,
     /// Plain client for everything else (CDN downloads, themes): no Discord headers.
     plain: reqwest::Client,
@@ -635,8 +635,8 @@ fn discord_headers() -> reqwest::header::HeaderMap {
     h
 }
 
-/// Log, once per run, which HTTP version Discord's API answers over (HTTP/2
-/// when the connection offered it, as a browser's does).
+/// Log, once per run, which HTTP version Discord's API answers over (HTTP/1.1
+/// on Windows and Linux, see [`discord_client`]; HTTP/2 on macOS).
 fn note_http_version(version: reqwest::Version) {
     static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     if !SAID.swap(true, std::sync::atomic::Ordering::Relaxed) {
@@ -673,8 +673,13 @@ pub(crate) fn discord_client() -> wreq::Client {
     static CLIENT: std::sync::OnceLock<wreq::Client> = std::sync::OnceLock::new();
     CLIENT
         .get_or_init(|| {
-            wreq::Client::builder()
-                .emulation(crate::fingerprint::browser_emulation())
+            let builder = wreq::Client::builder().emulation(crate::fingerprint::browser_emulation());
+            // Since 2026-12-23 Cloudflare in front of Discord answers 403
+            // "internal network error" (code 40333) to every request over
+            // HTTP/2 from the Chrome profile, whatever its headers. The same
+            // handshake over HTTP/1.1 is served, as is Safari's over HTTP/2.
+            let builder = if cfg!(target_os = "macos") { builder } else { builder.http1_only() };
+            builder
                 .cookie_store(true)
                 // (As before: a request that is redirected isn't followed.)
                 .redirect(wreq::redirect::Policy::none())
@@ -2225,3 +2230,28 @@ fn pin_times_read_like_javascript() {
     assert_eq!(js_iso("2026-12-14T19:48:00+01:00"), "2026-12-14T19:48:00+01:00");
 }
 
+
+/// Against Discord itself (no token, nothing about an account): run with
+/// `cargo test -p discord -- --ignored chrome_profile`. Cloudflare's 403
+/// "internal network error" to the Chrome profile over HTTP/2 since
+/// 2026-12-23; the client the app uses (HTTP/1.1 off macOS) is served.
+#[cfg(test)]
+mod live_tests {
+    #[test]
+    #[ignore = "talks to discord.com"]
+    fn chrome_profile_is_served_over_http1_where_http2_is_refused() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let url = "https://discord.com/api/v9/experiments";
+            let send = |client: wreq::Client| async move {
+                let resp = super::identified(&client, reqwest::Method::GET, url, super::discord_headers()).send().await.unwrap();
+                (resp.status().as_u16(), format!("{:?}", resp.version()))
+            };
+            let h2 = wreq::Client::builder().emulation(crate::fingerprint::browser_emulation()).build().unwrap();
+            println!("Chrome profile, HTTP/2 allowed: {:?}", send(h2).await);
+            let app = send(super::discord_client()).await;
+            println!("the app's client: {app:?}");
+            assert_eq!(app.0, 200);
+        });
+    }
+}
